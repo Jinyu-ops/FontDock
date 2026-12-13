@@ -91,8 +91,8 @@ S2 · Photoshop 26.x · 2026-12-13
 | CoreText 字体 URL | ✅ 可见 | `CTFontManagerCopyAvailableFontURLs` 含测试文件路径 |
 | CTFont 渲染 | ✅ 正常 | `CTFontCreateWithName` 拿到真实字体，渲染宽度正常 |
 | system_profiler 系统字体库 | ✅ 可见 | `SPFontsDataType` 列出 Bungee，路径、字重、样式正确 |
-| Safari（WebKit） | ❌ 未渲染 | `font-family: Inter` 显示为 Georgia（fallback）；`document.fonts.check` 返回 true |
-| Microsoft Edge（Chromium） | ❌ 未渲染 | Inter 显示 fallback；Bungee 显示 .notdef 问号方块；`fonts.check` 返回 true |
+| Safari（WebKit） | ✅ 可渲染（修正） | 2026-12-13 晚复查：测试页缺 `<meta charset="utf-8">` 导致中文乱码，被误判为字体问题。加 charset 后 MiSans 中文、Do Hyeon 韩文均正常渲染 |
+| Microsoft Edge（Chromium） | ✅ 可渲染（修正） | 同上，加 charset 后正常；`document.fonts.check` 返回 true |
 | 设计软件（PS/AI/Figma/Word） | ⏳ 待人工 | 无法自动化 |
 
 **结论**：
