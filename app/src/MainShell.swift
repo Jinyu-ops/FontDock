@@ -19,6 +19,8 @@ struct MainShellView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var page: MainPage
+    /// 导入完成后的结果卡；nil 表示不显示。
+    @State private var importReport: ImportSummary?
 
     init(store: FontStore, initialPage: MainPage = .library) {
         self.store = store
@@ -47,6 +49,27 @@ struct MainShellView: View {
         .onReceive(NotificationCenter.default.publisher(for: .fontdockOpenSettingsPage)) { _ in
             page = .settings
         }
+        .onAppear { presentPendingReport() }
+        .onReceive(store.$pendingImportReport) { _ in
+            presentPendingReport()
+        }
+        .sheet(item: $importReport) { summary in
+            ImportReportView(
+                summary: summary,
+                onOpenLibrary: {
+                    page = .library
+                    importReport = nil
+                },
+                onClose: { importReport = nil }
+            )
+        }
+    }
+
+    /// 导入可能在窗口没开时发生：结果卡先存着，窗口出现时补展示。
+    private func presentPendingReport() {
+        guard importReport == nil, let pending = store.pendingImportReport else { return }
+        store.pendingImportReport = nil
+        importReport = pending
     }
 
     private var navBar: some View {

@@ -72,9 +72,22 @@ struct Settings: Codable {
     }
 }
 
-struct ImportSummary {
+struct ImportSummary: Identifiable {
+    let id = UUID()
     var imported = 0
     var failures: [FontDockError] = []
+    /// 这次导入进来的 family 名（用于结果页「另外 N 个已放进字体库」）。
+    var addedFamilies: [String] = []
+    /// 体检有问题的字体，最多 5 条——结果页只展开需要人看一眼的。
+    var issues: [ImportIssue] = []
+}
+
+/// 导入结果里「需要人看一眼」的那一条。
+struct ImportIssue {
+    let family: String
+    let tier: String        // warn / bad
+    let summary: String
+    let license: String     // 商用结论一句话
 }
 
 // MARK: - 模型
@@ -427,6 +440,8 @@ final class FontStore: ObservableObject {
     @Published var search = ""
     @Published var error: FontDockError?
     @Published var lastImport: ImportSummary?
+    /// 导入完成后还没给人看过的结果卡。窗口没开时也会留着，打开时补展示。
+    @Published var pendingImportReport: ImportSummary?
     @Published var isWorking = false
     @Published var workProgress: Double = 0
     @Published var workLabel = ""
@@ -776,7 +791,9 @@ final class FontStore: ObservableObject {
                     self.isWorking = false
                     self.workProgress = 1
                     self.workLabel = ""
-                    self.lastImport = ImportSummary(imported: 0, failures: failures)
+                    let summary = ImportSummary(imported: 0, failures: failures)
+                    self.lastImport = summary
+                    self.pendingImportReport = summary
                     self.error = failures.first ?? self.error ?? .noImportableFonts
                 }
                 return
@@ -804,11 +821,45 @@ final class FontStore: ObservableObject {
                 self.isWorking = false
                 self.workProgress = 1
                 self.workLabel = ""
-                self.lastImport = ImportSummary(imported: parsed.count, failures: failures)
+                let summary = Self.summarize(parsed, failures: failures)
+                self.lastImport = summary
+                self.pendingImportReport = summary
                 if parsed.isEmpty {
                     self.error = failures.first ?? .noImportableFonts
                 }
             }
+        }
+    }
+
+    /// 把一次导入整理成结果页要用的数据：新增了哪些 family、哪些需要人看一眼。
+    private static func summarize(_ files: [FontFile], failures: [FontDockError]) -> ImportSummary {
+        var summary = ImportSummary(imported: files.count, failures: failures)
+        var seen = Set<String>()
+        for file in files {
+            if seen.insert(file.family).inserted {
+                summary.addedFamilies.append(file.family)
+            }
+            guard let quality = file.quality, quality.tier != "ok" else { continue }
+            guard !summary.issues.contains(where: { $0.family == file.family }) else { continue }
+            summary.issues.append(ImportIssue(
+                family: file.family,
+                tier: quality.tier,
+                summary: quality.summary,
+                license: licenseVerdict(file.licenseKind)
+            ))
+        }
+        return summary
+    }
+
+    /// 商用结论：一句话，不堆条款。
+    private static func licenseVerdict(_ kind: String?) -> String {
+        switch (kind ?? "").lowercased() {
+        case "ofl", "apache", "mit", "ufl", "cc0":
+            return "可商用"
+        case "proprietary":
+            return "商业授权 · 用途需核对"
+        default:
+            return "许可不明 · 用前要核对"
         }
     }
 
