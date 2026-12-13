@@ -55,12 +55,14 @@ BIN="/Applications/FontDock.app/Contents/MacOS/FontDock"
 "$BIN" --cli license --family "Inter" --json
 "$BIN" --cli tag --family "Inter" --json
 "$BIN" --cli hint --family "Inter" --json
+"$BIN" --cli audit --json      # 重跑全库体检（升级后补数据）
 "$BIN" --cli status --json
 ```
 
 ## 拿数据时怎么读
 
 - `list_fonts` 的每一项带 `tags`（用户打的语义标签）、`usageHint`（一句话使用说明）、`license`、`licenseConfidence`。
+- `quality`：导入时自动体检的结论，`tier` 只有 `ok` / `warn` / `bad` 三档，`summary` 是一句人话，`checks` 是逐项证据（health / coverage / glyphs）。**`bad` 不要拿来做正式物料；`warn` 要告诉用户缺哪部分字；`unknown` 表示这条是升级前导入的，可以提示用户跑一次 `--cli audit`。**
 - `licenseConfidence`：`high` 来自字体 name 表；`medium` 由 license URL 或版权文本推断；`low` 无证据。**`low`/`unknown` 不要当"可商用"，也不要当"不可用"，如实告诉用户需要核对。**
 - `render_text` 返回 `missingGlyphs`（这个字体本身缺的字）和 `fallbackGlyphs`（画面上实际被系统替代字体接管的字）。**看到 `fallbackGlyphs` 非空，说明画面里那些字不是这个字体画的**，要告诉用户，别当成原生效果。
 - `coverage` 返回三组证据：`missingGlyphs`、`missingByGlyphID`（有映射无字形）、`fallbackGlyphs`。

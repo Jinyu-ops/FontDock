@@ -107,6 +107,8 @@ struct FontFile: Codable, Identifiable, Hashable {
     /// 文件内容的 SHA-256；用于检测同一路径文件被替换。
     var sha256: String? = nil
     var missing: Bool? = nil
+    /// 导入体检结论（文件健康 / 字符覆盖 / 字形数）；旧库缺省为 nil。
+    var quality: FontQuality? = nil
 }
 
 struct FontFamily: Codable, Identifiable, Hashable {
@@ -262,7 +264,8 @@ enum FontFileParser {
             copyright: metadata.license.copyright,
             sourceID: sourceID,
             sha256: hash,
-            missing: false
+            missing: false,
+            quality: FontAuditor.audit(path: finalPath, data: data)
         )
     }
 
@@ -641,6 +644,28 @@ final class FontStore: ObservableObject {
         let trimmed = (hint ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         families[index].usageHint = trimmed.isEmpty ? nil : trimmed
         saveLibrary()
+    }
+
+    /// 重新审计全部字体文件，把体检结论写回索引。
+    /// 用于：老库升级后补字段、字体文件被替换后刷新。
+    @discardableResult
+    func reauditAll() -> (checked: Int, failed: Int) {
+        var checked = 0
+        var failed = 0
+        for familyIndex in families.indices {
+            for fileIndex in families[familyIndex].files.indices {
+                let file = families[familyIndex].files[fileIndex]
+                guard file.missing != true else { continue }
+                if let quality = FontAuditor.audit(path: file.path) {
+                    families[familyIndex].files[fileIndex].quality = quality
+                    checked += 1
+                } else {
+                    failed += 1
+                }
+            }
+        }
+        if checked > 0 { saveLibrary() }
+        return (checked, failed)
     }
 
     func setActive(_ selected: [FontFamily], _ on: Bool) {

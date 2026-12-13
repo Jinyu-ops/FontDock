@@ -224,6 +224,7 @@ enum MCP {
                 "weights": family.weights,
                 "tags": family.tagList,
                 "usageHint": family.usageHint ?? "",
+                "quality": qualityJSON(file?.quality),
                 "variable": family.files.contains { $0.isVariable == true },
                 "active": family.active
             ]
@@ -602,6 +603,20 @@ enum MCP {
     }
 
     // MARK: - Activity
+
+    /// 体检结论给 AI 读的形态：tier + 一句总结 + 逐项检查。
+    private static func qualityJSON(_ quality: FontQuality?) -> [String: Any] {
+        guard let quality else {
+            return ["tier": "unknown", "summary": "未体检", "checks": []]
+        }
+        return [
+            "tier": quality.tier,
+            "summary": quality.summary,
+            "checks": quality.checks.map {
+                ["id": $0.id, "level": $0.level, "summary": $0.summary]
+            }
+        ]
+    }
 
     private static func summary(for tool: String, payload: [String: Any]) -> String {
         switch tool {

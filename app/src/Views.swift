@@ -222,6 +222,45 @@ private func representativeFile(_ family: FontFamily, weight: Int? = nil) -> Fon
     return family.representativeFile
 }
 
+/// 质量徽标：绿点=可用，橙=注意，红=别用；hover 显示一句总结。
+/// 只显示状态，不重复解释——详细原因在元数据面板和 CLI / MCP 里。
+@ViewBuilder
+private func qualityBadge(_ quality: FontQuality?) -> some View {
+    if let quality, quality.tier != "ok" {
+        HStack(spacing: 3) {
+            Circle()
+                .fill(qualityTint(quality.tier))
+                .frame(width: 5, height: 5)
+            Text(qualityLabel(quality.tier))
+                .font(Theme.ui(8))
+                .foregroundStyle(qualityTint(quality.tier))
+        }
+        .help(quality.summary)
+    } else if quality != nil {
+        Circle()
+            .fill(qualityTint("ok"))
+            .frame(width: 5, height: 5)
+            .help(quality?.summary ?? "")
+    }
+}
+
+private func qualityTint(_ tier: String) -> Color {
+    switch tier {
+    case "bad": return Color.red.opacity(0.85)
+    case "warn": return Color.orange.opacity(0.9)
+    default: return Color.green.opacity(0.7)
+    }
+}
+
+private func qualityLabel(_ tier: String) -> String {
+    switch tier {
+    case "bad": return L("别用", "Bad")
+    case "warn": return L("注意", "Check")
+    case "unknown": return L("未体检", "Unaudited")
+    default: return L("可用", "OK")
+    }
+}
+
 private func statusText(_ family: FontFamily) -> String {
     if family.files.contains(where: { $0.missing == true }) { return L("缺失", "Missing") }
     return family.active ? L("已激活", "Active") : L("未激活", "Inactive")
@@ -430,10 +469,13 @@ struct PopoverView: View {
                 )
                 .frame(height: 16)
 
-                Text(metaLine(family))
-                    .font(Theme.ui(8.5))
-                    .foregroundStyle(Theme.muted)
-                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(metaLine(family))
+                        .font(Theme.ui(8.5))
+                        .foregroundStyle(Theme.muted)
+                        .lineLimit(1)
+                    qualityBadge(family.representativeFile?.quality)
+                }
             }
 
             Spacer(minLength: 6)
@@ -865,6 +907,11 @@ struct SpecimenLibraryView: View {
                             Text(licenseLabel(licenseInfo(for: family).kind))
                             Text(statusText(family))
                                 .foregroundStyle(statusColor(family))
+                            if let quality = file?.quality, quality.tier != "ok" {
+                                Text(qualityLabel(quality.tier))
+                                    .foregroundStyle(qualityTint(quality.tier))
+                                    .help(quality.summary)
+                            }
                         }
                         .font(Theme.ui(8.5))
                         .foregroundStyle(Theme.muted)

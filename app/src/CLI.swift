@@ -60,6 +60,8 @@ enum FontCLI {
             return render(store: store, options: options, positional: positional, flags: flags)
         case "preview":
             return preview(store: store, options: options, positional: positional, flags: flags)
+        case "audit":
+            return audit(store: store, flags: flags)
         case "coverage":
             return coverage(store: store, options: options, positional: positional, flags: flags)
         case "license":
@@ -453,6 +455,22 @@ enum FontCLI {
         }
     }
 
+    /// 重新体检整个字体库（老库升级补字段、字体文件被替换后刷新）。
+    private static func audit(store: FontStore, flags: Set<String>) -> Int32 {
+        let json = flags.contains("json")
+        let result = store.reauditAll()
+        if json {
+            printJSON([
+                "ok": result.failed == 0,
+                "checked": result.checked,
+                "failed": result.failed
+            ])
+        } else {
+            print("audited \(result.checked) files, \(result.failed) failed")
+        }
+        return result.failed == 0 ? 0 : 1
+    }
+
     private static func coverage(
         store: FontStore,
         options: [String: String],
@@ -700,6 +718,7 @@ enum FontCLI {
                 ["name": "path", "description": "Resolve one font file by family and optional weight/style.", "args": ["--family", "--weight", "--style", "--json"]],
                 ["name": "render", "description": "Render text with a library font to PNG or PDF.", "args": ["--family", "--text", "--weight", "--style", "--size", "--scale", "--padding", "--color", "--background", "--format", "--out", "--json"]],
                 ["name": "preview", "description": "Render a small sample image of a family (default 'AaBbCc 0123') so the letterforms can be seen before choosing.", "args": ["--family", "--text", "--weight", "--style", "--size", "--scale", "--padding", "--color", "--background", "--out", "--json"]],
+                ["name": "audit", "description": "Re-run the import health check (file structure, CJK/Latin coverage, glyph count) for every font file.", "args": ["--json"]],
                 ["name": "coverage", "description": "Check which characters a font is missing for given text.", "args": ["--family", "--text", "--weight", "--json"]],
                 ["name": "license", "description": "Return license, copyright, embedding flags and confidence.", "args": ["--family", "--json"]],
                 ["name": "export", "description": "Copy font files to a directory.", "args": ["--family", "--weight", "--style", "--to", "--json"]],
@@ -793,6 +812,7 @@ enum FontCLI {
             "tags": family.tagList,
             "usageHint": family.usageHint ?? "",
             "licenseConfidence": representative?.licenseConfidence ?? "low",
+            "quality": qualityJSON(representative?.quality),
             "files": family.files
                 .sorted { ($0.weight ?? 400) < ($1.weight ?? 400) }
                 .map { file in
@@ -804,6 +824,20 @@ enum FontCLI {
                         "sha256": file.sha256 ?? ""
                     ] as [String: Any]
                 }
+        ]
+    }
+
+    /// 体检结论给 CLI / AI 读的形态：tier + 一句总结 + 逐项检查。
+    private static func qualityJSON(_ quality: FontQuality?) -> [String: Any] {
+        guard let quality else {
+            return ["tier": "unknown", "summary": "未体检", "checks": []]
+        }
+        return [
+            "tier": quality.tier,
+            "summary": quality.summary,
+            "checks": quality.checks.map {
+                ["id": $0.id, "level": $0.level, "summary": $0.summary]
+            }
         ]
     }
 
