@@ -54,6 +54,14 @@ FontDock 把這些變成 AI 能查詢、能判斷、能直接使用的能力。
 
 ![浮窗](docs/screenshots/popover-zh-hant.png)
 
+## 下載
+
+從 [Releases](https://github.com/Jinyu-ops/FontDock/releases) 下載最新的 `FontDock.zip`：
+
+1. 解壓後把 `FontDock.app` 拖進「應用程式」
+2. **首次開啟：右鍵 `FontDock.app` → 打開**（建置未簽名，macOS 會提示「無法驗證開發者」）
+3. 若仍被攔截，終端執行：`xattr -d com.apple.quarantine /Applications/FontDock.app`
+
 ## 安裝
 
 需要 macOS 14+ 與 Xcode Command Line Tools（`xcode-select --install`），無其它依賴。

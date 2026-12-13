@@ -55,6 +55,14 @@ FontDock lives in your menu bar. Click the `ƒ` icon:
 
 ![Popover](docs/screenshots/popover-en.png)
 
+## Download
+
+Download the latest `FontDock.zip` from [Releases](https://github.com/Jinyu-ops/FontDock/releases):
+
+1. Unzip and drag `FontDock.app` into Applications
+2. **First launch: right-click `FontDock.app` → Open** (unsigned build, macOS will warn)
+3. If still blocked: `xattr -d com.apple.quarantine /Applications/FontDock.app`
+
 ## Install
 
 Requires macOS 14+ and Xcode Command Line Tools (`xcode-select --install`). No other dependencies.

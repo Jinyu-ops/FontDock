@@ -1,0 +1,48 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: |
+          cd app
+          chmod +x build.sh
+          ./build.sh
+
+      - name: Package
+        run: |
+          cd app
+          ditto -c -k --keepParent FontDock.app FontDock.zip
+          ls -la FontDock.zip
+
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: app/FontDock.zip
+          generate_release_notes: true
+          body: |
+            ## 安装
+
+            1. 解压 `FontDock.zip`，把 `FontDock.app` 拖进「应用程序」
+            2. **首次打开：右键 `FontDock.app` → 打开**（未签名，macOS 会提示「无法验证开发者」）
+            3. 如果仍被拦截，终端运行：`xattr -d com.apple.quarantine /Applications/FontDock.app`
+
+            ## Install (English)
+
+            1. Unzip, drag `FontDock.app` into Applications
+            2. First launch: **right-click → Open** (unsigned build)
+            3. If still blocked: `xattr -d com.apple.quarantine /Applications/FontDock.app`
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

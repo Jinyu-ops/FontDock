@@ -54,6 +54,14 @@ FontDock は「ローカルフォント」を AI が検索・判定・利用で�
 
 ![ポップオーバー](docs/screenshots/popover-ja.png)
 
+## ダウンロード
+
+[Releases](https://github.com/Jinyu-ops/FontDock/releases) から最新の `FontDock.zip` をダウンロード：
+
+1. 解凍して `FontDock.app` を「アプリケーション」に移動
+2. **初回起動：`FontDock.app` を右クリック → 開く**（未署名のため macOS が警告します）
+3. それでもブロックされる場合：`xattr -d com.apple.quarantine /Applications/FontDock.app`
+
 ## インストール
 
 macOS 14+ と Xcode Command Line Tools（`xcode-select --install`）が必要です。その他の依存はありません。
