@@ -60,6 +60,8 @@ FontDock은 로컬 폰트를 AI가 조회하고 판단하고 직접 사용할 �
 2. **첫 실행: `FontDock.app` 우클릭 → 열기** (서명되지 않은 빌드라 macOS가 경고합니다)
 3. 그래도 차단되면: `xattr -d com.apple.quarantine /Applications/FontDock.app`
 
+> **왜 이 단계가 필요한가**: Apple Developer ID 서명과 공증을 하지 않았기 때문입니다 (배포하려면 연 $99의 Apple Developer Program이 필요합니다). macOS Gatekeeper는 서명·공증되지 않은 다운로드 앱을 차단합니다. 수동 우회를 원하지 않으면 아래 "설치"에서 소스로 빌드하세요.
+
 ## 설치
 
 macOS 14+ 및 Xcode Command Line Tools(`xcode-select --install`)가 필요합니다. 다른 의존성은 없습니다.

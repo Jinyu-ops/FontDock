@@ -63,6 +63,8 @@ Download the latest `FontDock.zip` from [Releases](https://github.com/Jinyu-ops/
 2. **First launch: right-click `FontDock.app` → Open** (unsigned build, macOS will warn)
 3. If still blocked: `xattr -d com.apple.quarantine /Applications/FontDock.app`
 
+> **Why this step**: the build is not signed or notarized with an Apple Developer ID (that requires the $99/yr Apple Developer Program). macOS Gatekeeper blocks any downloaded app that isn't signed and notarized. If you'd rather not bypass it, build from source — see "Install" below.
+
 ## Install
 
 Requires macOS 14+ and Xcode Command Line Tools (`xcode-select --install`). No other dependencies.

@@ -62,6 +62,8 @@ FontDock は「ローカルフォント」を AI が検索・判定・利用で�
 2. **初回起動：`FontDock.app` を右クリック → 開く**（未署名のため macOS が警告します）
 3. それでもブロックされる場合：`xattr -d com.apple.quarantine /Applications/FontDock.app`
 
+> **なぜこの手順が必要か**：Apple Developer ID での署名・公証を行っていないためです（署名配布には年 $99 の Apple Developer Program が必要）。Gatekeeper は未署名・未公証のダウンロードアプリをブロックします。手動で回避したくない場合は、下の「インストール」からソースビルドしてください。
+
 ## インストール
 
 macOS 14+ と Xcode Command Line Tools（`xcode-select --install`）が必要です。その他の依存はありません。

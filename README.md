@@ -63,6 +63,8 @@ FontDock 把这些变成 AI 能查询、能判断、能直接使用的能力。
 2. **首次打开：右键 `FontDock.app` → 打开**（构建未签名，macOS 会提示「无法验证开发者」）
 3. 如果仍被拦截，终端运行：`xattr -d com.apple.quarantine /Applications/FontDock.app`
 
+> **为什么需要这一步**：构建没有 Apple Developer ID 签名和公证（需要 $99/年的 Apple Developer Program 才能签名分发）。macOS 的 Gatekeeper 会拦截任何未经签名公证的下载包。不想手动绕过的话，可以跳到下面的「安装」从源码构建。
+
 ## 安装
 
 要求 macOS 14+ 与 Xcode Command Line Tools（`xcode-select --install`），无其它依赖。
