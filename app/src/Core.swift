@@ -35,6 +35,10 @@ struct Settings: Codable {
     var allowAIActivate: Bool
     /// 用户手工拖过的浮窗高度；nil 表示按内容自动取高。
     var popoverHeight: CGFloat?
+    /// 是否完成过首次引导。
+    var onboarded: Bool
+    /// 界面语言；nil = 跟随系统。
+    var language: String?
 
     init(
         libraryPath: String,
@@ -45,7 +49,9 @@ struct Settings: Codable {
         allowAIRender: Bool = true,
         allowAIImport: Bool = false,
         allowAIActivate: Bool = false,
-        popoverHeight: CGFloat? = nil
+        popoverHeight: CGFloat? = nil,
+        onboarded: Bool = false,
+        language: String? = nil
     ) {
         self.libraryPath = libraryPath
         self.mountedPaths = mountedPaths
@@ -56,12 +62,14 @@ struct Settings: Codable {
         self.allowAIImport = allowAIImport
         self.allowAIActivate = allowAIActivate
         self.popoverHeight = popoverHeight
+        self.onboarded = onboarded
+        self.language = language
     }
 
     private enum CodingKeys: String, CodingKey {
         case libraryPath, mountedPaths, closePopoverUnloads, sampleText
         case allowAIRead, allowAIRender, allowAIImport, allowAIActivate
-        case popoverHeight
+        case popoverHeight, onboarded, language
     }
 
     init(from decoder: Decoder) throws {
@@ -75,6 +83,8 @@ struct Settings: Codable {
         allowAIImport = try container.decodeIfPresent(Bool.self, forKey: .allowAIImport) ?? false
         allowAIActivate = try container.decodeIfPresent(Bool.self, forKey: .allowAIActivate) ?? false
         popoverHeight = try container.decodeIfPresent(CGFloat.self, forKey: .popoverHeight)
+        onboarded = try container.decodeIfPresent(Bool.self, forKey: .onboarded) ?? true
+        language = try container.decodeIfPresent(String.self, forKey: .language)
     }
 }
 
@@ -464,9 +474,26 @@ final class FontStore: ObservableObject {
 
     init(config: AppConfig = AppConfig(), root: URL? = nil, libraryOverride: URL? = nil) {
         self.config = config
-        let base = root ?? FileManager.default
-            .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent(config.supportFolderName, isDirectory: true)
+        let base: URL
+        if let root {
+            base = root
+        } else {
+            let support = FileManager.default
+                .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent(config.supportFolderName, isDirectory: true)
+            let documents = FileManager.default
+                .urls(for: .documentDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent(config.supportFolderName, isDirectory: true)
+            if let saved = Self.savedDataRoot(supportFolderName: config.supportFolderName) {
+                base = saved
+            } else if FileManager.default.fileExists(atPath: support.appendingPathComponent("settings.json").path) {
+                // 老用户：数据留在 Application Support
+                base = support
+            } else {
+                // 新用户：放到 ~/Documents，用户可见、便于备份
+                base = documents
+            }
+        }
         self.configRoot = base
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
 
@@ -499,6 +526,46 @@ final class FontStore: ObservableObject {
 
     var libraryPathDisplay: String {
         settings.libraryPath.replacingOccurrences(of: NSHomeDirectory(), with: "~")
+    }
+
+    /// 记账文件：Application Support 里只存一个指针，指向用户选择的数据根。
+    private static var pointerURL: URL? {
+        FileManager.default
+            .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("FontDock", isDirectory: true)
+            .appendingPathComponent("location.json")
+    }
+
+    static func savedDataRoot(supportFolderName: String) -> URL? {
+        guard let url = pointerURL,
+              let data = try? Data(contentsOf: url),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: String],
+              let path = object["root"] else { return nil }
+        return URL(fileURLWithPath: path, isDirectory: true)
+    }
+
+    static func rememberDataRoot(_ url: URL) {
+        guard let pointer = pointerURL else { return }
+        try? FileManager.default.createDirectory(
+            at: pointer.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        if let data = try? JSONSerialization.data(withJSONObject: ["root": url.standardizedFileURL.path]) {
+            try? data.write(to: pointer, options: .atomic)
+        }
+    }
+
+    func setOnboarded(_ value: Bool) {
+        settings.onboarded = value
+        saveSettings()
+    }
+
+    func setLanguage(_ language: String?) {
+        guard settings.language != language else { return }
+        settings.language = language
+        L10n.overrideLanguage = language
+        saveSettings()
+        NotificationCenter.default.post(name: .fontdockLanguageChanged, object: nil)
     }
 
     func setLibraryPath(_ url: URL) {
@@ -701,6 +768,20 @@ final class FontStore: ObservableObject {
         for index in families.indices where families[index].active {
             unregister(family: families[index])
             families[index].active = false
+        }
+        writeJournal()
+        saveLibrary()
+    }
+
+    func activateAll() {
+        for index in families.indices where !families[index].active {
+            if let registrationError = register(family: families[index]) {
+                unregister(family: families[index])
+                error = registrationError
+                families[index].active = false
+            } else {
+                families[index].active = true
+            }
         }
         writeJournal()
         saveLibrary()

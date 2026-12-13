@@ -84,6 +84,70 @@ enum AIBrief {
         return prettyJSON(payload)
     }
 
+    static func briefText(_ family: FontFamily, weight: Int? = nil) -> String {
+        guard let file = fileFor(family, weight: weight) else { return family.name }
+        let effectiveWeight = weight ?? file.weight ?? 400
+        var lines: [String] = []
+        lines.append("用「\(family.localizedName ?? family.name)」帮我做设计。")
+        lines.append("")
+        lines.append("字体信息：")
+        lines.append("- 名称：\(family.localizedName ?? family.name)（\(file.postScriptName)）")
+        lines.append("- 字重：\(effectiveWeight)（家族 \(family.weights.map(String.init).joined(separator: "、"))）")
+        lines.append("- 语言：\(languageText(family.primaryLanguage))")
+        lines.append("- 类别：\(categoryText(file.category))")
+        lines.append("- 许可：\(licenseText(file, family: family))")
+        let hint = (family.usageHint ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !hint.isEmpty {
+            lines.append("- 使用说明：\(hint)")
+        }
+        if !family.tagList.isEmpty {
+            lines.append("- 标签：\(family.tagList.joined(separator: "、"))")
+        }
+        lines.append("- 文件：\(file.path)")
+        lines.append("")
+        lines.append("用之前先确认许可；渲染后检查有没有缺字。")
+        return lines.joined(separator: "\n")
+    }
+
+    private static func languageText(_ code: String) -> String {
+        switch code {
+        case "zh": return "中文"
+        case "latin": return "西文"
+        case "mixed": return "中西"
+        case "ja": return "日文"
+        case "ko": return "韩文"
+        case "cyrillic": return "西里尔"
+        case "greek": return "希腊"
+        case "arabic": return "阿拉伯"
+        default: return "其他"
+        }
+    }
+
+    private static func categoryText(_ code: String?) -> String {
+        switch code {
+        case "sans": return "无衬线"
+        case "serif": return "衬线"
+        case "monospace": return "等宽"
+        case "script": return "手写"
+        case "display": return "展示"
+        default: return "其他"
+        }
+    }
+
+    private static func licenseText(_ file: FontFile, family: FontFamily) -> String {
+        if let known = KnownLicenses.commercialUse(for: family.name) {
+            return known == .allowed ? "可商用" : known == .denied ? "不可商用" : "未知"
+        }
+        if let raw = file.licenseKind, let kind = LicenseKind(rawValue: raw) {
+            switch kind.commercialUse {
+            case .allowed: return "可商用"
+            case .denied: return "不可商用"
+            case .unknown: return "未知"
+            }
+        }
+        return "未知"
+    }
+
     static func mcpCall(_ family: FontFamily, weight: Int? = nil) -> String {
         let effective = weight ?? fileFor(family, weight: weight)?.weight ?? 400
         let payload: [String: Any] = [
@@ -134,9 +198,13 @@ enum AIBrief {
 
     static func licenseLabel(_ file: FontFile?) -> String {
         guard let raw = file?.licenseKind, let kind = LicenseKind(rawValue: raw) else {
-            return "Unknown"
+            return "unknown"
         }
-        return kind.label
+        switch kind.commercialUse {
+        case .allowed: return "commercial_use"
+        case .denied: return "no_commercial_use"
+        case .unknown: return "unknown"
+        }
     }
 
     static func embeddingLabel(_ value: Int?) -> String {
@@ -210,8 +278,8 @@ struct AIBriefMenu: View {
             }
             Divider()
         }
-        Button(L("复制 AI brief", "Copy AI brief")) {
-            AIBrief.copy(AIBrief.briefJSON(family, weight: weight))
+        Button(L("复制字体说明（给 AI）", "Copy font notes for AI")) {
+            AIBrief.copy(AIBrief.briefText(family, weight: weight))
         }
         Button(L("复制 MCP 调用", "Copy MCP call")) {
             AIBrief.copy(AIBrief.mcpCall(family, weight: weight))
@@ -235,16 +303,14 @@ struct AIBriefMenu: View {
 
 enum AIConnectTab: String, CaseIterable, Identifiable {
     case dsh
-    case claude
-    case cursor
+    case mcp
     case cli
 
     var id: String { rawValue }
     var label: String {
         switch self {
         case .dsh: return "DSH"
-        case .claude: return "Claude"
-        case .cursor: return "Cursor"
+        case .mcp: return L("通用 MCP", "MCP clients")
         case .cli: return "CLI"
         }
     }
@@ -258,14 +324,14 @@ struct AIPageView: View {
     @State private var copied: String?
     @State private var activity: [AIActivity] = []
     @State private var showConfig = false
+    @State private var showMCP = false
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
                 header
                 Rectangle().fill(Theme.hairline).frame(height: 1)
-                tabBar
-                stepsSection
+                promptBlock
                 skillBlock
                 permissionsBlock
                 activityBlock
@@ -320,6 +386,63 @@ struct AIPageView: View {
             Spacer()
         }
         .padding(.vertical, 12)
+    }
+
+    private var promptBlock: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(L("把这段话复制给 AI", "Copy this to your AI"))
+                .font(Theme.ui(12, weight: .semibold))
+                .foregroundStyle(Theme.ink)
+
+            Text(L("AI 会通过命令行调用本机字体库，不需要改任何配置。", "The AI calls the local library via CLI. No configuration needed."))
+                .font(Theme.ui(10))
+                .foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 14) {
+                Button {
+                    copy(starterPrompt, label: L("提示词", "prompt"))
+                } label: {
+                    Text(L("复制提示词", "Copy prompt"))
+                        .font(Theme.ui(11, weight: .medium))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 9)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.accent))
+                }
+                .buttonStyle(.plain)
+                if let copied {
+                    Text(L("已复制\(copied)", "Copied \(copied)"))
+                        .font(Theme.ui(9))
+                        .foregroundStyle(Theme.accent)
+                }
+            }
+            .padding(.top, 2)
+
+            Button {
+                showMCP.toggle()
+            } label: {
+                HStack(spacing: 6) {
+                    Text(showMCP ? "▾" : "▸")
+                        .font(Theme.mono(9))
+                    Text(L("进阶：用 MCP 接入（DSH / Claude / Cursor）", "Advanced: connect via MCP (DSH / Claude / Cursor)"))
+                        .font(Theme.ui(9.5))
+                }
+                .foregroundStyle(Theme.muted)
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 8)
+
+            if showMCP {
+                tabBar
+                stepsSection
+                    .padding(.top, 4)
+            }
+        }
+        .padding(.vertical, 16)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Theme.hairline).frame(height: 1)
+        }
     }
 
     private var stepsSection: some View {
@@ -592,8 +715,7 @@ struct AIPageView: View {
     private var hint: String {
         switch tab {
         case .dsh: return L("把这段设置放进 DSH 的 MCP client 配置。", "Put this into DSH's MCP client config.")
-        case .claude: return L("写进 Claude Desktop 的 claude_desktop_config.json。", "Write into Claude Desktop's claude_desktop_config.json.")
-        case .cursor: return L("写进项目的 .cursor/mcp.json。", "Write into your project's .cursor/mcp.json.")
+        case .mcp: return L("写进支持 mcpServers 的客户端配置：Claude Desktop、Cursor、Windsurf、Cline 等。", "Add to any client that takes mcpServers config: Claude Desktop, Cursor, Windsurf, Cline, …")
         case .cli: return L("不接 MCP 时，直接让 AI 调用 CLI。", "Without MCP, let AI call the CLI directly.")
         }
     }
@@ -612,7 +734,7 @@ struct AIPageView: View {
                     args: ["--mcp"]
                     failOnStartupError: true
             """
-        case .claude, .cursor:
+        case .mcp:
             let object: [String: Any] = [
                 "mcpServers": [
                     "fontdock": [
@@ -633,9 +755,13 @@ struct AIPageView: View {
 
     private var starterPrompt: String {
         """
-        用 FontDock 的本地字体帮我做一张中文标题图。
-        先调用 fontdock_list_fonts 选合适的中文字体，再用 fontdock_render_text 渲染；
-        告诉我用了哪个字体、字重、许可和缺字。
+        本机装了 FontDock（macOS 本地字体库 + 命令行）。需要选字体、排版或渲染文字时用它：
+        BIN="\(AIBrief.binaryPath)"
+        如果这个路径不存在，先试 command -v fontdock；都没有就问用户 FontDock.app 在哪。
+        "$BIN" --cli list --json
+        先 list 确认字体名和字重，再用 --cli path / --cli render / --cli coverage / --cli license。
+        完整用法：运行 "$BIN" --cli skill，或看 SKILL.md。
+        用之前先查许可；渲染后检查 missingGlyphs / fallbackGlyphs。
         """
     }
 

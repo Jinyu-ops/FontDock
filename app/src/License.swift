@@ -38,6 +38,43 @@ struct LicenseInfo {
     var confidence: LicenseConfidence = .low
 }
 
+/// 商用结论：字体文件里通常只写「All rights reserved」，读不到「免费商用」声明。
+enum CommercialUse {
+    case allowed
+    case denied
+    case unknown
+}
+
+extension LicenseKind {
+    var commercialUse: CommercialUse {
+        switch self {
+        case .ofl, .apache, .mit, .ufl, .cc0: return .allowed
+        case .proprietary: return .denied
+        case .unknown: return .unknown
+        }
+    }
+}
+
+/// 已知官方声明免费商用的字体家族（按家族名包含匹配）。
+/// 名单外仍按字体文件里的许可文本判断。
+enum KnownLicenses {
+    static func commercialUse(for familyName: String) -> CommercialUse? {
+        let name = familyName.lowercased()
+        let freeCommercial = [
+            "alibaba puhuiti", "阿里普惠体",
+            "harmonyos", "honor sans",
+            "misans", "oplus", "oppo sans", "vivo sans",
+            "source han", "思源", "noto",
+            "lxgw", "霞鹜", "smiley sans", "得意黑",
+            "inter", "bungee"
+        ]
+        if freeCommercial.contains(where: { name.contains($0) }) {
+            return .allowed
+        }
+        return nil
+    }
+}
+
 enum LicenseInspector {
     /// 从字体文件的 name 表里读版权/许可。只做启发式识别，不替代法律审查。
     static func inspect(filePath: String) -> LicenseInfo {

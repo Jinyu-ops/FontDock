@@ -20,6 +20,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var localMonitor: Any?
     var globalMonitor: Any?
     var libraryWindow: NSWindow?
+    var activityTimer: Timer?
+    var onboardingWindow: NSWindow?
+    var activityActive = false
+    var lastAppearanceDark = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let arguments = CommandLine.arguments
@@ -43,18 +47,109 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         store.start()
+        L10n.overrideLanguage = store.settings.language
+        NotificationCenter.default.addObserver(
+            forName: .fontdockLanguageChanged, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.buildPanel()
+            self?.libraryWindow?.title = L("字体库", "Library")
+        }
         buildMenu()
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem.button {
-            button.image = Self.statusIcon()
-            button.image?.isTemplate = true
+            let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            lastAppearanceDark = dark
+            button.image = Self.statusIcon(active: false, dark: dark)
             button.toolTip = "FontDock"
             button.target = self
             button.action = #selector(statusItemClicked)
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
 
+        buildPanel()
+
+        // AI 活动指示：每秒检查 activity.jsonl 是否有新写入
+        let timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            self?.refreshActivityIndicator()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        activityTimer = timer
+
+        if !store.settings.onboarded || CommandLine.arguments.contains("--show-onboarding") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                self.showOnboarding()
+            }
+        }
+
+        if CommandLine.arguments.contains("--show-popover") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                self.showPanel()
+            }
+        }
+        if CommandLine.arguments.contains("--show-library") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                self.openLibraryWindow()
+            }
+        }
+    }
+
+    /// AI 调用时在菜单栏图标右上角亮橙点；4 秒无调用自动熄灭。
+    private func refreshActivityIndicator() {
+        let url = store.dataRoot.appendingPathComponent("activity.jsonl")
+        var active = false
+        if let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+           let modified = attributes[.modificationDate] as? Date {
+            active = Date().timeIntervalSince(modified) < 4
+        }
+        let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        guard active != activityActive || dark != lastAppearanceDark else { return }
+        activityActive = active
+        lastAppearanceDark = dark
+        statusItem.button?.image = Self.statusIcon(active: active, dark: dark)
+    }
+
+
+    private func showOnboarding() {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 640, height: 560),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = L("欢迎使用 FontDock", "Welcome to FontDock")
+        window.isReleasedWhenClosed = false
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isMovableByWindowBackground = true
+        window.backgroundColor = Theme.nsPaper
+        window.contentView = NSHostingView(rootView: OnboardingView(store: store) { [weak self] root, importURLs in
+            self?.finishOnboarding(root: root, importURLs: importURLs)
+        })
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        onboardingWindow = window
+    }
+
+    private func finishOnboarding(root: URL?, importURLs: [URL]) {
+        if let root, root.standardizedFileURL.path != store.dataRoot.standardizedFileURL.path {
+            FontStore.rememberDataRoot(root)
+            store.shutdown()
+            store = FontStore(root: root)
+            store.start()
+            buildPanel()
+        }
+        store.setOnboarded(true)
+        onboardingWindow?.close()
+        onboardingWindow = nil
+        if !importURLs.isEmpty {
+            store.importFonts(importURLs)
+        }
+        openLibraryWindow()
+    }
+
+    private func buildPanel() {
         panel = PopoverPanel(
             contentRect: NSRect(x: 0, y: 0, width: 380, height: popoverHeight + 10),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -110,17 +205,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         contentHosting = hosting
         panel.contentView = chrome
-
-        if CommandLine.arguments.contains("--show-popover") {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                self.showPanel()
-            }
-        }
-        if CommandLine.arguments.contains("--show-library") {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                self.openLibraryWindow()
-            }
-        }
     }
 
     @objc private func statusItemClicked() {
@@ -221,9 +305,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard panel.isVisible else { return }
         panel.orderOut(nil)
         removeMonitors()
-        if store.settings.closePopoverUnloads {
-            store.deactivateAll()
-        }
     }
 
     private var repositionScheduled = false
@@ -292,6 +373,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         importItem.target = self
         menu.addItem(importItem)
         menu.addItem(NSMenuItem.separator())
+
+        let aiItem = NSMenuItem(title: L("接入 AI…", "Connect AI…"), action: #selector(openAIFromMenu), keyEquivalent: "")
+        aiItem.target = self
+        menu.addItem(aiItem)
+
+        let libraryItem = NSMenuItem(title: L("字体库…", "Library…"), action: #selector(openLibraryFromMenu), keyEquivalent: "")
+        libraryItem.target = self
+        menu.addItem(libraryItem)
+
+        let settingsItem = NSMenuItem(title: L("设置…", "Settings…"), action: #selector(openSettingsFromMenu), keyEquivalent: "")
+        settingsItem.target = self
+        menu.addItem(settingsItem)
+
+        menu.addItem(NSMenuItem.separator())
         menu.addItem(NSMenuItem(title: "Quit FontDock", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
 
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 4), in: button)
@@ -333,6 +428,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func openLibraryFromMenu() {
         openLibraryWindow()
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .fontdockOpenLibraryPage, object: nil)
+        }
+    }
+
+    @objc private func openAIFromMenu() {
+        openLibraryWindow()
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .fontdockOpenAIPage, object: nil)
+        }
+    }
+
+    @objc private func openSettingsFromMenu() {
+        openLibraryWindow()
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .fontdockOpenSettingsPage, object: nil)
+        }
     }
 
     @objc private func showPanelFromMenu() {
@@ -342,7 +454,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func openLibraryWindow() {
         if libraryWindow == nil {
             let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 1180, height: 700),
+                contentRect: NSRect(x: 0, y: 0, width: 760, height: 700),
                 styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                 backing: .buffered,
                 defer: false
@@ -352,7 +464,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             window.titlebarAppearsTransparent = true
             window.isMovableByWindowBackground = true
             window.backgroundColor = Theme.nsPaper
-            window.minSize = NSSize(width: 1180, height: 690)
+            window.minSize = NSSize(width: 760, height: 560)
             let initialPage: MainPage
             if CommandLine.arguments.contains("--show-settings") {
                 initialPage = .settings
@@ -370,17 +482,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        if store.settings.closePopoverUnloads {
+            store.deactivateAll()
+        }
         store?.shutdown()
     }
 
-    private static func statusIcon() -> NSImage {
+    private static func statusIcon(active: Bool, dark: Bool) -> NSImage {
         let size = NSSize(width: 18, height: 18)
         let image = NSImage(size: size)
         image.lockFocus()
         let font = NSFont(name: "Georgia-Italic", size: 15) ?? NSFont.systemFont(ofSize: 15)
+        let ink: NSColor = dark ? .white : .black
         let attributes: [NSAttributedString.Key: Any] = [
             .font: font,
-            .foregroundColor: NSColor.black
+            .foregroundColor: ink
         ]
         let string = NSAttributedString(string: "ƒ", attributes: attributes)
         let textSize = string.size()
@@ -388,8 +504,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             x: (size.width - textSize.width) / 2,
             y: (size.height - textSize.height) / 2 + 1
         ))
+        if active {
+            NSColor(srgbRed: 0.88, green: 0.42, blue: 0.29, alpha: 1).setFill()
+            let d: CGFloat = 5
+            NSBezierPath(ovalIn: NSRect(x: size.width - d - 1, y: size.height - d - 1, width: d, height: d)).fill()
+        }
         image.unlockFocus()
-        image.isTemplate = true
+        image.isTemplate = false
         return image
     }
 }
@@ -402,6 +523,7 @@ enum FontPicker {
         panel.allowsMultipleSelection = true
         panel.canChooseFiles = true
         panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
         panel.allowedContentTypes = [.font, .zip]
         return panel.runModal() == .OK ? panel.urls : nil
     }
@@ -411,6 +533,7 @@ enum FontPicker {
         panel.allowsMultipleSelection = false
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
         return panel.runModal() == .OK ? panel.url : nil
     }
 }

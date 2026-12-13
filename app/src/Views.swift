@@ -143,8 +143,7 @@ private func specimenSample(_ family: FontFamily) -> String {
 }
 
 private func previewText(for family: FontFamily, store: FontStore) -> String {
-    let custom = store.settings.sampleText.trimmingCharacters(in: .whitespacesAndNewlines)
-    return custom.isEmpty ? specimenSample(family) : custom
+    store.settings.sampleText.trimmingCharacters(in: .whitespacesAndNewlines)
 }
 
 private func sampleBinding(_ store: FontStore) -> Binding<String> {
@@ -180,10 +179,79 @@ private func categoryLabel(_ code: String?) -> String {
 }
 
 private func licenseLabel(_ kind: LicenseKind) -> String {
-    switch kind {
-    case .proprietary: return L("商业", "Proprietary")
+    switch kind.commercialUse {
+    case .allowed: return L("可商用", "Commercial use")
+    case .denied: return L("不可商用", "No commercial use")
     case .unknown: return L("未知", "Unknown")
-    default: return kind.label
+    }
+}
+
+private func commercialUse(for family: FontFamily) -> CommercialUse {
+    if let known = KnownLicenses.commercialUse(for: family.name) {
+        return known
+    }
+    return licenseInfo(for: family).kind.commercialUse
+}
+
+private func licenseText(for family: FontFamily) -> String {
+    switch commercialUse(for: family) {
+    case .allowed: return L("可商用", "Commercial use")
+    case .denied: return L("不可商用", "No commercial use")
+    case .unknown: return L("未知", "Unknown")
+    }
+}
+
+/// 浮窗用：只给图标，不带文字。
+@ViewBuilder
+private func licenseIcon(for family: FontFamily) -> some View {
+    let use = commercialUse(for: family)
+    let tint = licenseTint(use)
+    Group {
+        switch use {
+        case .allowed:
+            Image(systemName: "checkmark.seal.fill")
+        case .denied:
+            Image(systemName: "xmark.octagon.fill")
+        case .unknown:
+            Image(systemName: "questionmark.circle")
+        }
+    }
+    .font(.system(size: 12, weight: .semibold))
+    .foregroundStyle(tint)
+    .help(licenseText(for: family))
+}
+
+@ViewBuilder
+private func licenseBadge(for family: FontFamily) -> some View {
+    let use = commercialUse(for: family)
+    let tint = licenseTint(use)
+    HStack(spacing: 4) {
+        switch use {
+        case .allowed:
+            Image(systemName: "checkmark.seal.fill")
+                .font(.system(size: 8.5, weight: .semibold))
+        case .denied:
+            Image(systemName: "xmark.octagon.fill")
+                .font(.system(size: 8, weight: .semibold))
+        case .unknown:
+            Image(systemName: "questionmark.circle")
+                .font(.system(size: 8, weight: .semibold))
+        }
+        Text(licenseText(for: family))
+            .font(Theme.ui(8.5, weight: .semibold))
+    }
+    .foregroundStyle(tint)
+    .padding(.horizontal, 8)
+    .padding(.vertical, 3)
+    .background(Capsule().fill(tint.opacity(0.12)))
+    .overlay(Capsule().stroke(tint.opacity(0.3), lineWidth: 0.6))
+}
+
+private func licenseTint(_ use: CommercialUse) -> Color {
+    switch use {
+    case .allowed: return Color.green.opacity(0.85)
+    case .denied: return Color.red.opacity(0.85)
+    case .unknown: return Theme.muted
     }
 }
 
@@ -204,8 +272,7 @@ private func sourceLabel(_ sourceID: String?) -> String {
 private func metaLine(_ family: FontFamily) -> String {
     var parts = [
         languageLabel(family.primaryLanguage),
-        categoryLabel(family.files.first?.category),
-        licenseLabel(licenseInfo(for: family).kind)
+        categoryLabel(family.files.first?.category)
     ]
     if family.weights.count > 1 {
         parts.append(L("\(family.weights.count) 个字重", "\(family.weights.count) weights"))
@@ -452,33 +519,41 @@ struct PopoverView: View {
                 .frame(width: 14, alignment: .leading)
                 .padding(.top, 5)
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 4) {
+                let preview = previewText(for: family, store: store)
                 SpecimenTextView(
                     filePath: file?.path ?? "",
-                    text: displayName(family),
-                    fontSize: 26,
+                    text: preview.isEmpty ? displayName(family) : preview,
+                    fontSize: 20,
                     color: Theme.nsInk
                 )
-                .frame(height: 30)
+                .frame(height: 24)
 
-                SpecimenTextView(
-                    filePath: file?.path ?? "",
-                    text: previewText(for: family, store: store),
-                    fontSize: 12.5,
-                    color: Theme.nsMuted
-                )
-                .frame(height: 16)
-
-                HStack(spacing: 6) {
-                    Text(metaLine(family))
-                        .font(Theme.ui(8.5))
-                        .foregroundStyle(Theme.muted)
-                        .lineLimit(1)
-                    qualityBadge(family.representativeFile?.quality)
+                if family.weights.count > 1 {
+                    HStack(spacing: 7) {
+                        ForEach(Array(family.weights.prefix(6)), id: \.self) { weight in
+                            Text("\(weight)")
+                                .font(Theme.mono(7))
+                                .foregroundStyle(Theme.muted)
+                                .fixedSize()
+                        }
+                        if family.weights.count > 6 {
+                            Text("…")
+                                .font(Theme.mono(7))
+                                .foregroundStyle(Theme.muted)
+                                .fixedSize()
+                        }
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
                 }
             }
 
             Spacer(minLength: 6)
+
+            VStack(alignment: .trailing, spacing: 4) {
+                licenseIcon(for: family)
+                qualityBadge(family.representativeFile?.quality)
+            }
 
             SpecimenSwitch(isOn: Binding(
                 get: { family.active },
@@ -521,32 +596,19 @@ struct PopoverView: View {
 
             Spacer()
 
+            Button(L("全部激活", "Activate all")) {
+                store.activateAll()
+            }
+            .buttonStyle(.plain)
+            .font(Theme.ui(9, weight: .medium))
+            .foregroundStyle(Theme.accent)
+
             Button(L("全部停用", "Deactivate all")) {
                 store.deactivateAll()
             }
             .buttonStyle(.plain)
             .font(Theme.ui(9, weight: .medium))
             .foregroundStyle(Theme.accent)
-
-            Menu {
-                Button(L("连接 AI…", "Connect AI…")) {
-                    onOpenLibrary?()
-                    NotificationCenter.default.post(name: .fontdockOpenAIPage, object: nil)
-                }
-                Button(L("字体库…", "Library…")) { onOpenLibrary?() }
-                Button(L("设置…", "Settings…")) {
-                    onOpenLibrary?()
-                    NotificationCenter.default.post(name: .fontdockOpenSettingsPage, object: nil)
-                }
-                Divider()
-                Button(L("退出", "Quit")) { NSApp.terminate(nil) }
-            } label: {
-                Text("···")
-                    .font(Theme.mono(12))
-                    .foregroundStyle(Theme.muted)
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
         }
         .padding(.horizontal, 20)
         .frame(height: 42)
@@ -608,7 +670,6 @@ struct SpecimenLibraryView: View {
             header
             filterBlock
             previewBar
-            actionBar
             Rectangle().fill(Theme.hairline).frame(height: 1)
             list
             Rectangle().fill(Theme.hairline).frame(height: 1)
@@ -785,53 +846,6 @@ struct SpecimenLibraryView: View {
         }
     }
 
-    private var actionBar: some View {
-        HStack(spacing: 16) {
-            actionButton(L("导入", "Import")) {
-                if let urls = FontPicker.pick() {
-                    store.importFonts(urls)
-                }
-            }
-            actionButton(L("挂载", "Mount")) {
-                if let url = FontPicker.pickDirectory() {
-                    store.addMountedFolder(url)
-                }
-            }
-            actionButton(L("重扫", "Rescan")) {
-                store.rescan()
-            }
-
-            Spacer()
-
-            if store.isWorking {
-                ProgressView(value: store.workProgress)
-                    .frame(width: 100)
-                Text(store.workLabel)
-                    .font(Theme.ui(9))
-                    .foregroundStyle(Theme.muted)
-            }
-
-            actionButton(L("激活 \(selection.count)", "Activate \(selection.count)"), enabled: !selection.isEmpty, accent: true) {
-                store.setActive(selectedFamilies, true)
-            }
-            actionButton(L("停用 \(selection.count)", "Deactivate \(selection.count)"), enabled: !selection.isEmpty) {
-                store.setActive(selectedFamilies, false)
-            }
-        }
-        .padding(.horizontal, 28)
-        .frame(height: 38)
-    }
-
-    private func actionButton(_ title: String, enabled: Bool = true, accent: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(Theme.ui(9, weight: .medium))
-                .foregroundStyle(enabled ? (accent ? Theme.accent : Theme.ink) : Theme.muted.opacity(0.45))
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-    }
-
     private var list: some View {
         // 字体库首页可能几百行：滚动条要能看见，否则用户以为只有前几款。
         ScrollView(.vertical, showsIndicators: true) {
@@ -878,21 +892,15 @@ struct SpecimenLibraryView: View {
                             .padding(.top, 10)
 
                         VStack(alignment: .leading, spacing: 4) {
+                            // 有输入的预览文字就显示它，否则显示字体名。
+                            let preview = previewText(for: family, store: store)
                             SpecimenTextView(
                                 filePath: file?.path ?? "",
-                                text: displayName(family),
+                                text: preview.isEmpty ? displayName(family) : preview,
                                 fontSize: 32,
                                 color: Theme.nsInk
                             )
                             .frame(height: 38)
-
-                            SpecimenTextView(
-                                filePath: file?.path ?? "",
-                                text: previewText(for: family, store: store),
-                                fontSize: 14.5,
-                                color: Theme.nsMuted
-                            )
-                            .frame(height: 18)
 
                             if !family.tagList.isEmpty {
                                 Text(family.tagList.joined(separator: " · "))
@@ -905,11 +913,11 @@ struct SpecimenLibraryView: View {
                         Spacer(minLength: 12)
 
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(languageLabel(family.primaryLanguage))
-                            Text(categoryLabel(family.files.first?.category))
-                            Text(licenseLabel(licenseInfo(for: family).kind))
-                            Text(statusText(family))
-                                .foregroundStyle(statusColor(family))
+                            licenseBadge(for: family)
+                            if family.files.contains(where: { $0.missing == true }) {
+                                Text(L("缺失", "Missing"))
+                                    .foregroundStyle(.red.opacity(0.75))
+                            }
                             if let quality = file?.quality, quality.tier != "ok" {
                                 Text(qualityLabel(quality.tier))
                                     .foregroundStyle(qualityTint(quality.tier))
@@ -929,13 +937,22 @@ struct SpecimenLibraryView: View {
                 Menu {
                     AIBriefMenu(family: family, weight: selectedWeights[family.name], onEditTags: { editTags(for: family, store: store) }, onEditHint: { editHint(for: family, store: store) })
                 } label: {
-                    Text("AI")
-                        .font(Theme.mono(7))
-                        .foregroundStyle(Theme.muted)
+                    HStack(spacing: 3) {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 7.5, weight: .semibold))
+                        Text("AI")
+                            .font(Theme.ui(8.5, weight: .semibold))
+                    }
+                    .foregroundStyle(Theme.accent)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(
+                        Capsule().fill(Theme.accent.opacity(0.12))
+                    )
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
-                .padding(.top, 11)
+                .padding(.top, 9)
                 .help(L("复制给 AI", "Copy for AI"))
 
                 SpecimenSwitch(isOn: Binding(
@@ -1189,6 +1206,33 @@ struct SettingsPage: View {
                     .buttonStyle(.plain)
                     .font(Theme.ui(10, weight: .medium))
                     .foregroundStyle(Theme.accent)
+                }
+
+                sectionLabel(L("语言", "Language"))
+                HStack(spacing: 12) {
+                    Text(L("界面语言", "Interface language"))
+                        .font(Theme.ui(11))
+                        .foregroundStyle(Theme.ink)
+                    Spacer()
+                    Picker("", selection: Binding(
+                        get: { store.settings.language },
+                        set: { store.setLanguage($0) }
+                    )) {
+                        Text(L("跟随系统", "System")).tag(String?.none)
+                        Text("简体中文").tag(String?.some("zh-Hans"))
+                        Text("繁體中文").tag(String?.some("zh-Hant"))
+                        Text("English").tag(String?.some("en"))
+                        Text("日本語").tag(String?.some("ja"))
+                        Text("한국어").tag(String?.some("ko"))
+                        Text("Deutsch").tag(String?.some("de"))
+                        Text("Français").tag(String?.some("fr"))
+                        Text("Español").tag(String?.some("es"))
+                        Text("Português").tag(String?.some("pt"))
+                        Text("Русский").tag(String?.some("ru"))
+                        Text("Italiano").tag(String?.some("it"))
+                    }
+                    .labelsHidden()
+                    .frame(width: 180)
                 }
 
                 sectionLabel(L("行为", "Behavior"))

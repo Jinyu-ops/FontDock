@@ -79,3 +79,23 @@ S2 · Photoshop 26.x · 2026-12-13
 - Java 系（JetBrains）可能走 JVM 自己的字体扫描，待验证。
 - LibreOffice 在 macOS 上可能走 fontconfig 兼容层，待验证。
 - `system_profiler` 能看到 session 字体，不能作为“是否安装”的判据。
+
+## App 可见性测试（2026-12-13 首次实测）
+
+**环境**：macOS 26.5.1，临时库 `/tmp/font-vis`，CLI 导入 + `--cli activate`（session 注册）。
+**字体**：Bungee-Regular（装饰）、Inter-400（无衬线）。
+
+| 通道 | 结果 | 方法 |
+|---|---|---|
+| CoreText 家族列表 | ✅ 可见 | `CTFontManagerCopyAvailableFontFamilyNames` 含 Bungee / Inter |
+| CoreText 字体 URL | ✅ 可见 | `CTFontManagerCopyAvailableFontURLs` 含测试文件路径 |
+| CTFont 渲染 | ✅ 正常 | `CTFontCreateWithName` 拿到真实字体，渲染宽度正常 |
+| system_profiler 系统字体库 | ✅ 可见 | `SPFontsDataType` 列出 Bungee，路径、字重、样式正确 |
+| Safari（WebKit） | ❌ 未渲染 | `font-family: Inter` 显示为 Georgia（fallback）；`document.fonts.check` 返回 true |
+| Microsoft Edge（Chromium） | ❌ 未渲染 | Inter 显示 fallback；Bungee 显示 .notdef 问号方块；`fonts.check` 返回 true |
+| 设计软件（PS/AI/Figma/Word） | ⏳ 待人工 | 无法自动化 |
+
+**结论**：
+- 系统字体服务层（CoreText / fontd）能看到激活的字体，原生应用（走 CoreText 枚举）预计可用。
+- WebKit / Chromium 的渲染进程没有渲染 session 注册的字体（字体名可见、字形不可用）。可能是渲染进程沙盒读不到字体文件，或系统字体缓存未刷新；也测了复制到 `~/Library/Fonts` 的对照，未改善。
+- 需要在真实设计软件里人工确认；如果 PS/AI 也看不到，说明 `.session` 注册方式对部分应用无效，需评估改用 `.user` 作用域或复制到用户字体目录的方案。

@@ -5,6 +5,10 @@ extension Notification.Name {
     static let fontdockOpenAIPage = Notification.Name("FontDockOpenAIPage")
     /// 请求主窗口切到「设置」页。
     static let fontdockOpenSettingsPage = Notification.Name("FontDockOpenSettingsPage")
+    /// 请求主窗口切到「字体库」页。
+    static let fontdockOpenLibraryPage = Notification.Name("FontDockOpenLibraryPage")
+    /// 界面语言变了，需要重建视图。
+    static let fontdockLanguageChanged = Notification.Name("FontDockLanguageChanged")
 }
 
 enum MainPage: Hashable {
@@ -18,6 +22,7 @@ struct MainShellView: View {
     @ObservedObject var store: FontStore
     @Environment(\.colorScheme) private var colorScheme
 
+    @State private var languageToken = 0
     @State private var page: MainPage
     /// 导入完成后的结果卡；nil 表示不显示。
     @State private var importReport: ImportSummary?
@@ -41,7 +46,7 @@ struct MainShellView: View {
                 SettingsPage(store: store)
             }
         }
-        .frame(minWidth: 1180, minHeight: 690)
+        .frame(minWidth: 760, minHeight: 560)
         .background(Theme.paper)
         .onReceive(NotificationCenter.default.publisher(for: .fontdockOpenAIPage)) { _ in
             page = .ai
@@ -49,6 +54,13 @@ struct MainShellView: View {
         .onReceive(NotificationCenter.default.publisher(for: .fontdockOpenSettingsPage)) { _ in
             page = .settings
         }
+        .onReceive(NotificationCenter.default.publisher(for: .fontdockOpenLibraryPage)) { _ in
+            page = .library
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .fontdockLanguageChanged)) { _ in
+            languageToken += 1
+        }
+        .id("\(colorScheme)-\(languageToken)")
         .onAppear { presentPendingReport() }
         .onReceive(store.$pendingImportReport) { _ in
             presentPendingReport()
