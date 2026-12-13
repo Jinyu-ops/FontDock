@@ -39,10 +39,14 @@ jobs:
             2. **首次打开：右键 `FontDock.app` → 打开**（未签名，macOS 会提示「无法验证开发者」）
             3. 如果仍被拦截，终端运行：`xattr -d com.apple.quarantine /Applications/FontDock.app`
 
+            > **为什么需要这一步**：构建没有 Apple Developer ID 签名和公证（需要 $99/年的 Apple Developer Program 才能签名分发）。macOS 的 Gatekeeper 会拦截任何未经签名公证的下载包。
+
             ## Install (English)
 
             1. Unzip, drag `FontDock.app` into Applications
             2. First launch: **right-click → Open** (unsigned build)
             3. If still blocked: `xattr -d com.apple.quarantine /Applications/FontDock.app`
+
+            > **Why this step**: the build is not signed or notarized with an Apple Developer ID (requires the $99/yr Apple Developer Program). macOS Gatekeeper blocks unsigned, un-notarized downloads.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
