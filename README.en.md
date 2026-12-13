@@ -46,10 +46,13 @@ Open "Advanced: connect via MCP" and copy the standard `mcpServers` config into 
 
 ## For humans too
 
+![FontDock popover demo](docs/screenshots/demo.gif)
+
+
 FontDock lives in your menu bar. Click the `ƒ` icon:
 
 - Search, preview, and toggle fonts on and off
-- Activation is **session-scoped**: fonts are registered only for the current login session, never written into the system font folder
+- Activation is **temporary**: fonts work only while you are logged in and go away when you log out — nothing is written into the system font folder
 - Every font is labeled "Commercial use / No commercial use / Unknown"
 - Type a line of text and every font previews it live
 
