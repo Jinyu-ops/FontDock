@@ -832,7 +832,8 @@ struct SpecimenLibraryView: View {
     }
 
     private var list: some View {
-        ScrollView(.vertical, showsIndicators: false) {
+        // 字体库首页可能几百行：滚动条要能看见，否则用户以为只有前几款。
+        ScrollView(.vertical, showsIndicators: true) {
             LazyVStack(spacing: 0) {
                 if visibleFamilies.isEmpty {
                     VStack(spacing: 12) {
@@ -856,6 +857,7 @@ struct SpecimenLibraryView: View {
                     }
                 }
             }
+            .padding(.bottom, 12)
         }
         .frame(maxHeight: .infinity)
     }

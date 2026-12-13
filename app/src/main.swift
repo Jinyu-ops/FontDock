@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var panel: PopoverPanel!
     var chrome: PopoverChromeView!
     var contentHosting: NSView!
+    var hostingHeight: NSLayoutConstraint!
     var popoverHeight: CGFloat = 260
     var localMonitor: Any?
     var globalMonitor: Any?
@@ -77,10 +78,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ))
         hosting.translatesAutoresizingMaskIntoConstraints = false
         chrome.addSubview(hosting)
+        hostingHeight = hosting.heightAnchor.constraint(equalToConstant: 316)
         NSLayoutConstraint.activate([
             hosting.leadingAnchor.constraint(equalTo: chrome.leadingAnchor),
             hosting.trailingAnchor.constraint(equalTo: chrome.trailingAnchor),
-            hosting.topAnchor.constraint(equalTo: chrome.topAnchor, constant: 10)
+            hosting.topAnchor.constraint(equalTo: chrome.topAnchor, constant: 10),
+            hostingHeight
         ])
         contentHosting = hosting
         panel.contentView = chrome
@@ -114,14 +117,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showPanel() {
+        showPanel(relayout: false)
+    }
+
+    private func showPanel(relayout: Bool) {
         guard let screen = NSScreen.main else { return }
-        // 按 SwiftUI 内容的实际高度定窗口高度，避免字号放大后内容被裁
+        // 内容高度：按实际内容测量，但最多 6 行（约 693），超出在内部滚动
         contentHosting.layoutSubtreeIfNeeded()
         let fitting = contentHosting.fittingSize.height
-        if fitting > 120 {
-            let maxContent = screen.visibleFrame.height - 48
-            popoverHeight = min(fitting, maxContent)
+        let maxContent = min(screen.visibleFrame.height - 48, 693)
+        let target = min(max(fitting, 200), maxContent)
+        if abs(hostingHeight.constant - target) > 1 {
+            hostingHeight.constant = target
+            contentHosting.layoutSubtreeIfNeeded()
         }
+        popoverHeight = target
         let width: CGFloat = 380
         let height = popoverHeight + 10
         let anchor = panelAnchor()
@@ -137,6 +147,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.orderFrontRegardless()
         panel.makeKey()
         installMonitors()
+        if !relayout {
+            // 等 SwiftUI 完成首轮布局后按最终内容高度再定位一次
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.panel.isVisible else { return }
+                self.showPanel(relayout: true)
+            }
+        }
     }
 
     /// 浮窗锚点：优先跟随菜单栏图标；图标被系统隐藏或坐标异常时回退到屏幕右上角。
@@ -165,13 +182,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private var repositionScheduled = false
+
     private func setPanelHeight(_ contentHeight: CGFloat) {
         guard panel.isVisible else {
             popoverHeight = min(contentHeight, (NSScreen.main?.visibleFrame.height ?? 700) - 48)
             return
         }
-        // 内容变化后重新测量并定位，避免沿用旧的（可能已出屏的）frame
-        showPanel()
+        // 内容变化后延迟到布局稳定再测量定位，避免连续布局回调中间态的错位
+        guard !repositionScheduled else { return }
+        repositionScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.repositionScheduled = false
+            guard self.panel.isVisible else { return }
+            self.showPanel()
+        }
     }
 
     private func installMonitors() {
