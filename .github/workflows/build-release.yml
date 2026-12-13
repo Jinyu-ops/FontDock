@@ -9,6 +9,11 @@ on:
 permissions:
   contents: write
 
+# 同一 ref 只跑一个发布，避免两次运行抢同一个 release。
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: macos-14
@@ -24,8 +29,14 @@ jobs:
       - name: Package
         run: |
           cd app
+          # 防御：macOS 在 U 盘/外置盘上会生成 ._* AppleDouble 影子文件，
+          # 本地手动打包时容易被一起塞进 zip。发布包必须是干净的。
+          find FontDock.app -name '._*' -delete
+          find FontDock.app -name '.DS_Store' -delete
+          test -x FontDock.app/Contents/MacOS/FontDock
           ditto -c -k --keepParent FontDock.app FontDock.zip
-          ls -la FontDock.zip
+          ls -lah FontDock.zip
+          unzip -l FontDock.zip | head -6
 
       - name: Release
         uses: softprops/action-gh-release@v2
