@@ -1,5 +1,7 @@
 # FontDock
 
+[English](README.en.md) ｜ 中文
+
 **让你的 AI 看见、读懂、并直接用上本机字体。**
 
 ![AI 用本机字体渲染](docs/screenshots/ai-render.png)

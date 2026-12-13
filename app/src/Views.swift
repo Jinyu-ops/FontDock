@@ -239,10 +239,13 @@ private func licenseBadge(for family: FontFamily) -> some View {
         }
         Text(licenseText(for: family))
             .font(Theme.ui(8.5, weight: .semibold))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
     }
     .foregroundStyle(tint)
     .padding(.horizontal, 8)
     .padding(.vertical, 3)
+    .fixedSize()
     .background(Capsule().fill(tint.opacity(0.12)))
     .overlay(Capsule().stroke(tint.opacity(0.3), lineWidth: 0.6))
 }
@@ -926,7 +929,7 @@ struct SpecimenLibraryView: View {
                         }
                         .font(Theme.ui(8.5))
                         .foregroundStyle(Theme.muted)
-                        .frame(width: 76, alignment: .leading)
+                        .frame(width: 130, alignment: .leading)
                         .padding(.top, 6)
                     }
                     .contentShape(Rectangle())

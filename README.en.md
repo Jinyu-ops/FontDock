@@ -1,0 +1,113 @@
+# FontDock
+
+ English ｜ [中文](README.md)
+
+**Let your AI see, understand, and use the fonts on your Mac.**
+
+![Rendered with a local font by AI](docs/screenshots/ai-render-en.png)
+
+*This image was rendered by an AI calling FontDock, using "Bungee" from your own font library — not a screenshot composite.*
+
+## The problem
+
+You've collected dozens (or hundreds) of fonts on your Mac — but your AI doesn't know they exist:
+
+- It doesn't know which fonts you have, so it falls back to the system defaults
+- It doesn't know which font covers your text, so you find missing glyphs only after rendering
+- It doesn't know whether a font is licensed for commercial use — you find out after delivery
+
+FontDock turns local fonts into something AI can query, evaluate, and use directly.
+
+## What AI can do
+
+Say "make a title with the fonts in my library", and the AI can:
+
+| Capability | What it means |
+|---|---|
+| **List** | Which fonts you have, their weights, and language support |
+| **Check** | Which font fully covers a given text, and where glyphs would be missing |
+| **License** | Whether a font is safe for commercial use |
+| **Render** | Output images or PDFs using the fonts actually installed on your Mac |
+
+![Font library](docs/screenshots/library-en.png)
+
+## Connect your AI
+
+**Option 1: copy a prompt** (no configuration)
+
+Open the "Connect AI" page, click "Copy prompt", and paste it into any AI agent that can run shell commands (Claude Code, Cursor, Codex CLI, Gemini CLI, …). It will know how to call FontDock.
+
+**Option 2: MCP** (advanced, configure once)
+
+Open "Advanced: connect via MCP" and copy the standard `mcpServers` config into Claude Desktop / Cursor / Windsurf. The AI gets structured `fontdock_*` tools.
+
+![Connect AI](docs/screenshots/ai-page-en.png)
+
+## For humans too
+
+FontDock lives in your menu bar. Click the `ƒ` icon:
+
+- Search, preview, and toggle fonts on and off
+- Activation is **session-scoped**: fonts are registered only for the current login session, never written into the system font folder
+- Every font is labeled "Commercial use / No commercial use / Unknown"
+- Type a line of text and every font previews it live
+
+![Popover](docs/screenshots/popover-en.png)
+
+## Install
+
+Requires macOS 14+ and Xcode Command Line Tools (`xcode-select --install`). No other dependencies.
+
+```sh
+git clone https://github.com/Jinyu-ops/FontDock.git
+cd FontDock/app
+./build.sh
+open FontDock.app
+```
+
+Drag `FontDock.app` into Applications to keep it in the menu bar.
+
+## CLI / MCP
+
+```sh
+BIN="/Applications/FontDock.app/Contents/MacOS/FontDock"
+
+# List fonts (family, weights, language, license, quality)
+"$BIN" --cli list --json
+
+# Resolve a font file path
+"$BIN" --cli path --family "MiSans" --weight 400 --json
+
+# Check glyph coverage for a text
+"$BIN" --cli coverage --family "MiSans" --text "中秋快乐" --json
+
+# Check the license
+"$BIN" --cli license --family "MiSans" --json
+
+# Render an image
+"$BIN" --cli render --family "MiSans" --text "中秋快乐" --out /tmp/out.png --json
+
+# Start the MCP server
+"$BIN" --mcp
+```
+
+Full CLI, MCP tools, and client configs: [app/README.md](app/README.md).
+
+## Project layout
+
+```
+app/          SwiftUI sources, build.sh, CLI / MCP / renderer
+app/assets/   app icon
+docs/         product notes, ADRs, dev logs, test matrix
+fonts/        test fonts (own licenses — see fonts/README.md)
+SKILL.md      FontDock skill for DSH / AI
+DETAILS.md    font ecosystem notes and field measurements
+```
+
+## License
+
+Code is released under the [MIT license](LICENSE).
+
+Fonts under `fonts/` remain the property of their respective authors (see [fonts/README.md](fonts/README.md)) and are not covered by this project's license.
+
+Font files usually only contain "All rights reserved" and no explicit "free for commercial use" statement, so the "Commercial use" label is a heuristic, not legal advice. Verify the official license before commercial use.
