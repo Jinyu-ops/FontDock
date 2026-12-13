@@ -109,12 +109,15 @@ struct ImportIssue {
 // MARK: - 模型
 
 struct FontFile: Codable, Identifiable, Hashable {
-    var id: String { path }
+    /// 同一 TTC 文件里可能有多个 face：用 path#faceIndex 区分。
+    var id: String { faceIndex.map { "\(path)#\($0)" } ?? path }
     let path: String
     let family: String
     let style: String
     let postScriptName: String
     let faceCount: Int
+    /// 在 TTC 集合里的 index；单个字体文件为 nil。
+    var faceIndex: Int? = nil
     var localizedName: String? = nil
     var languages: [String]? = nil
     var primaryLanguage: String? = nil
@@ -248,9 +251,9 @@ enum FontFileParser {
         return urls
     }
 
-    /// 复制（可选）并解析一个字体文件。
-    static func parse(fileURL: URL, copyInto library: URL?, sourceID: String) -> FontFile? {
-        guard let data = try? Data(contentsOf: fileURL) else { return nil }
+    /// 复制（可选）并解析一个字体文件；TTC 集合会拆成多个 FontFile。
+    static func parse(fileURL: URL, copyInto library: URL?, sourceID: String) -> [FontFile] {
+        guard let data = try? Data(contentsOf: fileURL) else { return [] }
         let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
 
         let finalPath: String
@@ -260,7 +263,7 @@ enum FontFileParser {
                 do {
                     try FileManager.default.copyItem(at: fileURL, to: destination)
                 } catch {
-                    return nil
+                    return []
                 }
             }
             finalPath = destination.path
@@ -268,43 +271,53 @@ enum FontFileParser {
             finalPath = fileURL.standardizedFileURL.path
         }
 
-        guard let metadata = metadata(at: finalPath, data: data) else { return nil }
-        return FontFile(
-            path: finalPath,
-            family: metadata.family,
-            style: metadata.style,
-            postScriptName: metadata.postScriptName,
-            faceCount: metadata.faceCount,
-            localizedName: metadata.localizedName,
-            languages: metadata.languages,
-            primaryLanguage: metadata.primaryLanguage,
-            category: metadata.category,
-            weight: metadata.weight,
-            width: metadata.width,
-            isVariable: metadata.isVariable,
-            embeddingType: metadata.embeddingType,
-            glyphCount: metadata.glyphCount,
-            foundry: metadata.foundry,
-            designer: metadata.designer,
-            licenseKind: metadata.license.kind.rawValue,
-            licenseName: metadata.license.name,
-            licenseURL: metadata.license.url,
-            licenseConfidence: metadata.license.confidence.rawValue,
-            copyright: metadata.license.copyright,
-            sourceID: sourceID,
-            sha256: hash,
-            missing: false,
-            quality: FontAuditor.audit(path: finalPath, data: data)
-        )
+        // TTC 集合里每个 face 都是可用的一款字体：全拆出来，别只取第一个。
+        // 单字体文件 descriptors.count == 1，行为与以前一致（faceIndex 保持 nil）。
+        let faceCount = (CTFontManagerCreateFontDescriptorsFromURL(URL(fileURLWithPath: finalPath) as CFURL) as? [CTFontDescriptor])?.count ?? 1
+        guard faceCount > 0 else { return [] }
+        var out: [FontFile] = []
+        for index in 0..<faceCount {
+            guard let metadata = metadata(at: finalPath, data: data, faceIndex: index) else { continue }
+            let quality = FontAuditor.audit(path: finalPath, data: data, faceIndex: index)
+            out.append(FontFile(
+                path: finalPath,
+                family: metadata.family,
+                style: metadata.style,
+                postScriptName: metadata.postScriptName,
+                faceCount: metadata.faceCount,
+                faceIndex: faceCount > 1 ? index : nil,
+                localizedName: metadata.localizedName,
+                languages: metadata.languages,
+                primaryLanguage: metadata.primaryLanguage,
+                category: metadata.category,
+                weight: metadata.weight,
+                width: metadata.width,
+                isVariable: metadata.isVariable,
+                embeddingType: metadata.embeddingType,
+                glyphCount: metadata.glyphCount,
+                foundry: metadata.foundry,
+                designer: metadata.designer,
+                licenseKind: metadata.license.kind.rawValue,
+                licenseName: metadata.license.name,
+                licenseURL: metadata.license.url,
+                licenseConfidence: metadata.license.confidence.rawValue,
+                copyright: metadata.license.copyright,
+                sourceID: sourceID,
+                sha256: hash,
+                missing: false,
+                quality: quality
+            ))
+        }
+        return out
     }
 
-    static func metadata(at path: String, data: Data? = nil) -> FontMetadata? {
+    static func metadata(at path: String, data: Data? = nil, faceIndex: Int = 0) -> FontMetadata? {
         let url = URL(fileURLWithPath: path)
         guard let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor],
-              let first = descriptors.first else {
+              faceIndex >= 0, faceIndex < descriptors.count else {
             return nil
         }
-        let font = CTFontCreateWithFontDescriptor(first, 16, nil)
+        let font = CTFontCreateWithFontDescriptor(descriptors[faceIndex], 16, nil)
 
         var actualLanguage: Unmanaged<CFString>?
         let localized = CTFontCopyLocalizedName(font, kCTFontFamilyNameKey, &actualLanguage) as String?
@@ -321,13 +334,15 @@ enum FontFileParser {
             ?? name(font, kCTFontStyleNameKey)
             ?? "Regular"
         let postScriptName = openType?.postScriptName
-            ?? name(font, kCTFontNameAttribute)
+            // kCTFontNameAttribute 是 descriptor 属性，不是 name key：直接用它取会得到 nil，
+            // TTC 里多个 face 就会全部退回 family 名、在 merge 时被当成同一条。
+            ?? (CTFontCopyPostScriptName(font) as String?)
             ?? family
         let foundry = name(font, kCTFontManufacturerNameKey)
         let designer = name(font, kCTFontDesignerNameKey)
 
         let language = detectLanguage(font)
-        let category = detectCategory(family: family, style: style)
+        let category = detectCategory(family: family, style: style, openType: openType)
         let detected = detectWeightWidth(style: style)
         let weight = openType?.weight ?? detected.0
         let width = openType?.width ?? detected.1
@@ -388,7 +403,10 @@ enum FontFileParser {
         if arabic >= 50 { languages.append("arabic") }
 
         let primary: String
-        if cjk >= 3_000 && latin >= 200 {
+        // 日文字体（假名多）优先判 ja：否则会被 CJK 数量判成 zh/mixed。
+        if kana >= 300 {
+            primary = "ja"
+        } else if cjk >= 3_000 && latin >= 200 {
             primary = "mixed"
         } else if cjk >= 3_000 {
             primary = "zh"
@@ -410,7 +428,33 @@ enum FontFileParser {
         return (languages, primary)
     }
 
-    private static func detectCategory(family: String, style: String) -> String {
+    /// 类别：先看 OS/2 的 PANOSE / sFamilyClass（字体自己声明的设计分类），
+    /// 都不可靠时再用名字关键词兜底——Bodoni、Zapfino、Bungee 这类名字里不带
+    /// serif/script/display 的字，靠名字永远判不对。
+    private static func detectCategory(family: String, style: String, openType: OpenTypeInfo?) -> String {
+        if let openType {
+            switch openType.panoseFamilyType ?? 0 {
+            case 3: return "script"
+            case 4: return "display"
+            case 5: return "other"      // 符号字体（Webdings 一类）
+            case 2:
+                switch openType.panoseSerifStyle ?? 0 {
+                case 2...10: return "serif"
+                case 11...15: return "sans"
+                default: break
+                }
+            default: break
+            }
+            if let familyClass = openType.familyClass, familyClass != 0 {
+                switch familyClass >> 8 {
+                case 1...5: return "serif"
+                case 7: return "script"
+                case 8: return "sans"
+                case 9, 10: return "display"
+                default: break
+                }
+            }
+        }
         let text = (family + " " + style).lowercased()
         if text.contains("mono") || text.contains("code") || text.contains("courier") {
             return "monospace"
@@ -422,6 +466,12 @@ enum FontFileParser {
             return "display"
         }
         if text.contains("serif") || text.contains("times") || text.contains("georgia") || text.contains("song") {
+            return "serif"
+        }
+        // 经典衬线的家族名：这些字体 OS/2 里常常没填 PANOSE（Bodoni 系列就是），
+        // 名字里也不带 serif，只能按家族名认。
+        for name in ["bodoni", "garamond", "baskerville", "didot", "caslon", "palatino",
+                     "bookman", "century", "cochin", "hoefler", "goudy", "jenson"] where text.contains(name) {
             return "serif"
         }
         return "sans"
@@ -744,7 +794,7 @@ final class FontStore: ObservableObject {
             for fileIndex in families[familyIndex].files.indices {
                 let file = families[familyIndex].files[fileIndex]
                 guard file.missing != true else { continue }
-                if let quality = FontAuditor.audit(path: file.path) {
+                if let quality = FontAuditor.audit(path: file.path, faceIndex: file.faceIndex ?? 0) {
                     families[familyIndex].files[fileIndex].quality = quality
                     checked += 1
                 } else {
@@ -811,6 +861,8 @@ final class FontStore: ObservableObject {
         }
         var failed: [String] = []
         for file in family.files where file.missing != true {
+            // TTC 里多个 face 共用一个文件路径：同一个文件只注册一次。
+            if registered.contains(file.path) { continue }
             if register(path: file.path) {
                 registered.insert(file.path)
             } else {
@@ -891,10 +943,11 @@ final class FontStore: ObservableObject {
             }
 
             for (index, url) in files.enumerated() {
-                if let file = FontFileParser.parse(fileURL: url, copyInto: library, sourceID: "managed") {
-                    parsed.append(file)
-                } else {
+                let faces = FontFileParser.parse(fileURL: url, copyInto: library, sourceID: "managed")
+                if faces.isEmpty {
                     failures.append(.unreadableFont(file: url.lastPathComponent))
+                } else {
+                    parsed.append(contentsOf: faces)
                 }
                 DispatchQueue.main.async {
                     self.workProgress = Double(index + 1) / Double(files.count)
@@ -976,9 +1029,7 @@ final class FontStore: ObservableObject {
             var parsed: [FontFile] = []
             for (index, url) in all.enumerated() {
                 let sourceID = sourceOf[url.standardizedFileURL.path] ?? "managed"
-                if let file = FontFileParser.parse(fileURL: url, copyInto: nil, sourceID: sourceID) {
-                    parsed.append(file)
-                }
+                parsed.append(contentsOf: FontFileParser.parse(fileURL: url, copyInto: nil, sourceID: sourceID))
                 DispatchQueue.main.async {
                     self.workProgress = all.isEmpty ? 1 : Double(index + 1) / Double(all.count)
                 }
@@ -1063,7 +1114,7 @@ final class FontStore: ObservableObject {
         for file in files {
             if let familyIndex = families.firstIndex(where: { $0.name == file.family }) {
                 if let fileIndex = families[familyIndex].files.firstIndex(where: {
-                    $0.path == file.path ||
+                    ($0.path == file.path && $0.faceIndex == file.faceIndex) ||
                     $0.postScriptName == file.postScriptName ||
                     ($0.weight == file.weight && $0.style == file.style)
                 }) {

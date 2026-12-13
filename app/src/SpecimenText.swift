@@ -5,6 +5,7 @@ import CoreText
 /// 用字体文件本身渲染一行文字；不需要先把字体注册到系统。
 struct SpecimenTextView: NSViewRepresentable {
     var filePath: String
+    var faceIndex: Int = 0
     var text: String
     var fontSize: CGFloat
     var color: NSColor
@@ -12,6 +13,7 @@ struct SpecimenTextView: NSViewRepresentable {
     func makeNSView(context: Context) -> SpecimenLineView {
         let view = SpecimenLineView()
         view.filePath = filePath
+        view.faceIndex = faceIndex
         view.text = text
         view.fontSize = fontSize
         view.color = color
@@ -20,6 +22,7 @@ struct SpecimenTextView: NSViewRepresentable {
 
     func updateNSView(_ nsView: SpecimenLineView, context: Context) {
         nsView.filePath = filePath
+        nsView.faceIndex = faceIndex
         nsView.text = text
         nsView.fontSize = fontSize
         nsView.color = color
@@ -29,6 +32,8 @@ struct SpecimenTextView: NSViewRepresentable {
 
 final class SpecimenLineView: NSView {
     var filePath = "" { didSet { needsDisplay = true } }
+    /// TTC 集合里的 face index。
+    var faceIndex = 0 { didSet { needsDisplay = true } }
     var text = "" { didSet { needsDisplay = true } }
     var fontSize: CGFloat = 13 { didSet { needsDisplay = true } }
     var color: NSColor = .labelColor { didSet { needsDisplay = true } }
@@ -84,6 +89,7 @@ final class SpecimenLineView: NSView {
         ) as? [CTFontDescriptor] else {
             return nil
         }
-        return descriptors.first
+        guard faceIndex >= 0, faceIndex < descriptors.count else { return descriptors.first }
+        return descriptors[faceIndex]
     }
 }

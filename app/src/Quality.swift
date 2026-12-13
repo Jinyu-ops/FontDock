@@ -19,11 +19,11 @@ enum FontAuditor {
     private static let levelOrder = ["ok": 0, "warn": 1, "bad": 2]
 
     /// 对单个字体文件做体检；解析不了返回 nil（调用方按损坏处理）。
-    static func audit(path: String, data: Data? = nil) -> FontQuality? {
+    static func audit(path: String, data: Data? = nil, faceIndex: Int = 0) -> FontQuality? {
         let url = URL(fileURLWithPath: path)
         guard let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor],
-              let first = descriptors.first else { return nil }
-        let font = CTFontCreateWithFontDescriptor(first, 16, nil)
+              faceIndex >= 0, faceIndex < descriptors.count else { return nil }
+        let font = CTFontCreateWithFontDescriptor(descriptors[faceIndex], 16, nil)
         let fontData = data ?? (try? Data(contentsOf: url))
         let bytes = fontData?.count ?? 0
         let openType = fontData.flatMap { OpenTypeParser.parse(data: $0) }

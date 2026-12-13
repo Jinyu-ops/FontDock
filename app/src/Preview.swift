@@ -4,12 +4,14 @@ import CoreText
 
 struct FontPreviewView: NSViewRepresentable {
     var filePath: String
+    var faceIndex: Int = 0
     var fontSize: CGFloat
     var text: String = "The quick brown fox jumps over the lazy dog\n0123456789\n字体的样子 Aa Bb Cc"
 
     func makeNSView(context: Context) -> FontPreviewNSView {
         let view = FontPreviewNSView()
         view.filePath = filePath
+        view.faceIndex = faceIndex
         view.fontSize = fontSize
         view.text = text
         return view
@@ -17,6 +19,7 @@ struct FontPreviewView: NSViewRepresentable {
 
     func updateNSView(_ nsView: FontPreviewNSView, context: Context) {
         nsView.filePath = filePath
+        nsView.faceIndex = faceIndex
         nsView.fontSize = fontSize
         nsView.text = text
         nsView.needsDisplay = true
@@ -25,6 +28,8 @@ struct FontPreviewView: NSViewRepresentable {
 
 final class FontPreviewNSView: NSView {
     var filePath = "" { didSet { needsDisplay = true } }
+    /// TTC 集合里的 face index。
+    var faceIndex = 0 { didSet { needsDisplay = true } }
     var fontSize: CGFloat = 48 { didSet { needsDisplay = true } }
     var text = "" { didSet { needsDisplay = true } }
 
@@ -36,12 +41,12 @@ final class FontPreviewNSView: NSView {
 
         guard !filePath.isEmpty,
               let descriptors = CTFontManagerCreateFontDescriptorsFromURL(URL(fileURLWithPath: filePath) as CFURL) as? [CTFontDescriptor],
-              let descriptor = descriptors.first else {
+              faceIndex >= 0, faceIndex < descriptors.count else {
             drawPlaceholder()
             return
         }
 
-        let font = CTFontCreateWithFontDescriptor(descriptor, fontSize, nil)
+        let font = CTFontCreateWithFontDescriptor(descriptors[faceIndex], fontSize, nil)
         let attributes: [NSAttributedString.Key: Any] = [
             NSAttributedString.Key(kCTFontAttributeName as String): font,
             NSAttributedString.Key(kCTForegroundColorAttributeName as String): NSColor.labelColor.cgColor

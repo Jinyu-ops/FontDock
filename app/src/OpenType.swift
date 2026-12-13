@@ -11,6 +11,12 @@ struct OpenTypeInfo {
     var width: Int?
     var embedding: Int?
     var hasVariableAxes: Bool = false
+    /// OS/2 sFamilyClass（高字节是类别：1-5 衬线、7 手写、8 无衬线、9-10 装饰）。
+    var familyClass: Int?
+    /// PANOSE bFamilyType：2 文字、3 手写、4 装饰、5 符号。
+    var panoseFamilyType: Int?
+    /// PANOSE bSerifStyle：2-10 衬线风格，11-15 无衬线。
+    var panoseSerifStyle: Int?
 }
 
 /// 最小 OpenType 解析：只读 name / OS/2 / fvar，够做家族分组和字重识别。
@@ -51,6 +57,12 @@ enum OpenTypeParser {
             if weight >= 1 && weight <= 1000 { info.weight = weight }
             if width >= 1 && width <= 9 { info.width = width }
             info.embedding = embedding
+            // sFamilyClass（+30，Int16）与 PANOSE（+32 起 10 字节）
+            if os2.offset + 42 <= data.count {
+                info.familyClass = Int(Int16(bitPattern: data.beU16(os2.offset + 30)))
+                info.panoseFamilyType = Int(data[os2.offset + 32])
+                info.panoseSerifStyle = Int(data[os2.offset + 33])
+            }
         }
 
         return info

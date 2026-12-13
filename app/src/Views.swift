@@ -526,6 +526,7 @@ struct PopoverView: View {
                 let preview = previewText(for: family, store: store)
                 SpecimenTextView(
                     filePath: file?.path ?? "",
+                    faceIndex: file?.faceIndex ?? 0,
                     text: preview.isEmpty ? displayName(family) : preview,
                     fontSize: 20,
                     color: Theme.nsInk
@@ -899,6 +900,7 @@ struct SpecimenLibraryView: View {
                             let preview = previewText(for: family, store: store)
                             SpecimenTextView(
                                 filePath: file?.path ?? "",
+                                faceIndex: file?.faceIndex ?? 0,
                                 text: preview.isEmpty ? displayName(family) : preview,
                                 fontSize: 32,
                                 color: Theme.nsInk

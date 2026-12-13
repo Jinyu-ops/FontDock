@@ -131,9 +131,10 @@ enum TextRenderer {
     static func makeFont(file: FontFile, weight: Int?, size: CGFloat) throws -> CTFont {
         let url = URL(fileURLWithPath: file.path)
         guard let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor],
-              var descriptor = descriptors.first else {
+              descriptors.count > (file.faceIndex ?? 0) else {
             throw RenderError.unreadableFont(file.path)
         }
+        var descriptor = descriptors[file.faceIndex ?? 0]
 
         if let weight, file.isVariable == true {
             let variation: [NSNumber: NSNumber] = [
