@@ -1,6 +1,7 @@
 # FontDock
 
- English ｜ [中文](README.md)
+[中文](README.md) ｜ English ｜ [日本語](README.ja.md) ｜ [繁體中文](README.zh-Hant.md)
+
 
 **Let your AI see, understand, and use the fonts on your Mac.**
 

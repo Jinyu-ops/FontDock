@@ -1,6 +1,7 @@
 # FontDock
 
-[English](README.en.md) ｜ 中文
+中文 ｜ [English](README.en.md) ｜ [日本語](README.ja.md) ｜ [繁體中文](README.zh-Hant.md)
+
 
 **让你的 AI 看见、读懂、并直接用上本机字体。**
 
