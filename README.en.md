@@ -7,7 +7,7 @@
 
 ![Rendered with a local font by AI](docs/screenshots/ai-render-en.png)
 
-*This image was rendered by an AI calling FontDock, using "Bungee" from your own font library — not a screenshot composite.*
+*This image was rendered by an AI calling FontDock, using "Playfair Display" from your own font library — not a screenshot composite.*
 
 ## The problem
 

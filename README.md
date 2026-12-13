@@ -7,7 +7,7 @@
 
 ![AI 用本机字体渲染](docs/screenshots/ai-render.png)
 
-*这张图是 AI 调用 FontDock、用你库里的「阿里巴巴普惠体 3.0」渲染出来的——不是截图拼的。*
+*这张图是 AI 调用 FontDock、用你库里的「得意黑（Smiley Sans）」渲染出来的——不是截图拼的。*
 
 ## 问题
 
