@@ -1,0 +1,1192 @@
+import SwiftUI
+import AppKit
+
+// MARK: - 筛选
+
+enum QuickFilter: String, CaseIterable, Identifiable {
+    case all
+    case chinese
+    case latin
+    case active
+
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .all: return L("全部", "All")
+        case .chinese: return L("中文", "Chinese")
+        case .latin: return L("西文", "Latin")
+        case .active: return L("已激活", "Active")
+        }
+    }
+}
+
+enum LanguageFilter: String, CaseIterable, Identifiable {
+    case all
+    case zh
+    case mixed
+    case latin
+    case other
+
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .all: return L("全部", "All")
+        case .zh: return L("中文", "Chinese")
+        case .mixed: return L("中西", "Mixed")
+        case .latin: return L("西文", "Latin")
+        case .other: return L("其他", "Other")
+        }
+    }
+
+    func matches(_ primary: String) -> Bool {
+        switch self {
+        case .all: return true
+        case .zh: return primary == "zh"
+        case .mixed: return primary == "mixed"
+        case .latin: return primary == "latin"
+        case .other: return !["zh", "mixed", "latin"].contains(primary)
+        }
+    }
+}
+
+enum CategoryFilter: String, CaseIterable, Identifiable {
+    case all
+    case sans
+    case serif
+    case mono
+    case script
+    case display
+    case other
+
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .all: return L("全部", "All")
+        case .sans: return L("无衬线", "Sans")
+        case .serif: return L("衬线", "Serif")
+        case .mono: return L("等宽", "Mono")
+        case .script: return L("手写", "Script")
+        case .display: return L("展示", "Display")
+        case .other: return L("其他", "Other")
+        }
+    }
+
+    func matches(_ code: String?) -> Bool {
+        switch self {
+        case .all: return true
+        case .sans: return code == "sans"
+        case .serif: return code == "serif"
+        case .mono: return code == "monospace"
+        case .script: return code == "script"
+        case .display: return code == "display"
+        case .other: return !["sans", "serif", "monospace", "script", "display"].contains(code ?? "")
+        }
+    }
+}
+
+enum StatusFilter: String, CaseIterable, Identifiable {
+    case all
+    case active
+    case inactive
+    case missing
+
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .all: return L("全部", "All")
+        case .active: return L("已激活", "Active")
+        case .inactive: return L("未激活", "Inactive")
+        case .missing: return L("缺失", "Missing")
+        }
+    }
+
+    func matches(_ family: FontFamily) -> Bool {
+        switch self {
+        case .all: return true
+        case .active: return family.active
+        case .inactive: return !family.active
+        case .missing: return family.files.contains { $0.missing == true }
+        }
+    }
+}
+
+private struct FilterOption<Value: Hashable>: Identifiable {
+    let value: Value
+    let label: String
+    var id: Value { value }
+}
+
+// MARK: - 文案
+
+private func displayName(_ family: FontFamily) -> String {
+    if ["zh", "mixed", "ja", "ko"].contains(family.primaryLanguage),
+       let localized = family.localizedName,
+       !localized.isEmpty {
+        return localized
+    }
+    return family.name
+}
+
+private func specimenSample(_ family: FontFamily) -> String {
+    switch family.primaryLanguage {
+    case "zh", "mixed":
+        return L("字体的样子 · 永字八法", "Type specimen")
+    case "ja":
+        return "あいうえお 漢字かな"
+    case "ko":
+        return "한글 가나다라"
+    case "latin":
+        return "The quick brown fox — Aa Bb Cc"
+    default:
+        return "Aa Bb Cc 0123"
+    }
+}
+
+private func previewText(for family: FontFamily, store: FontStore) -> String {
+    let custom = store.settings.sampleText.trimmingCharacters(in: .whitespacesAndNewlines)
+    return custom.isEmpty ? specimenSample(family) : custom
+}
+
+private func sampleBinding(_ store: FontStore) -> Binding<String> {
+    Binding(
+        get: { store.settings.sampleText },
+        set: { store.setSampleText($0) }
+    )
+}
+
+private func languageLabel(_ code: String) -> String {
+    switch code {
+    case "zh": return L("中文", "Chinese")
+    case "latin": return L("西文", "Latin")
+    case "mixed": return L("中西", "Mixed")
+    case "ja": return L("日文", "Japanese")
+    case "ko": return L("韩文", "Korean")
+    case "cyrillic": return L("西里尔", "Cyrillic")
+    case "greek": return L("希腊", "Greek")
+    case "arabic": return L("阿拉伯", "Arabic")
+    default: return L("其他", "Other")
+    }
+}
+
+private func categoryLabel(_ code: String?) -> String {
+    switch code {
+    case "sans": return L("无衬线", "Sans")
+    case "serif": return L("衬线", "Serif")
+    case "monospace": return L("等宽", "Mono")
+    case "script": return L("手写", "Script")
+    case "display": return L("展示", "Display")
+    default: return L("其他", "Other")
+    }
+}
+
+private func licenseLabel(_ kind: LicenseKind) -> String {
+    switch kind {
+    case .proprietary: return L("商业", "Proprietary")
+    case .unknown: return L("未知", "Unknown")
+    default: return kind.label
+    }
+}
+
+private func licenseInfo(for family: FontFamily) -> LicenseInfo {
+    guard let file = family.files.first else { return LicenseInfo() }
+    if let raw = file.licenseKind, let kind = LicenseKind(rawValue: raw) {
+        return LicenseInfo(kind: kind, name: file.licenseName, url: file.licenseURL, copyright: file.copyright)
+    }
+    return LicenseInspector.inspect(filePath: file.path)
+}
+
+private func sourceLabel(_ sourceID: String?) -> String {
+    guard let sourceID else { return "—" }
+    if sourceID == "managed" { return L("字体库", "Library") }
+    return sourceID.replacingOccurrences(of: NSHomeDirectory(), with: "~")
+}
+
+private func metaLine(_ family: FontFamily) -> String {
+    var parts = [
+        languageLabel(family.primaryLanguage),
+        categoryLabel(family.files.first?.category),
+        licenseLabel(licenseInfo(for: family).kind)
+    ]
+    if family.weights.count > 1 {
+        parts.append(L("\(family.weights.count) 个字重", "\(family.weights.count) weights"))
+    } else if family.files.first?.isVariable == true {
+        parts.append(L("可变", "Variable"))
+    }
+    return parts.joined(separator: " · ")
+}
+
+private func representativeFile(_ family: FontFamily, weight: Int? = nil) -> FontFile? {
+    if let weight, let file = family.files.first(where: { $0.weight == weight }) {
+        return file
+    }
+    return family.representativeFile
+}
+
+private func statusText(_ family: FontFamily) -> String {
+    if family.files.contains(where: { $0.missing == true }) { return L("缺失", "Missing") }
+    return family.active ? L("已激活", "Active") : L("未激活", "Inactive")
+}
+
+private func statusColor(_ family: FontFamily) -> Color {
+    if family.files.contains(where: { $0.missing == true }) { return .red.opacity(0.75) }
+    return family.active ? Theme.accent : Theme.muted
+}
+
+// MARK: - 菜单栏弹层
+
+struct PopoverView: View {
+    @ObservedObject var store: FontStore
+    @Environment(\.colorScheme) private var colorScheme
+    var onOpenLibrary: (() -> Void)? = nil
+    var onSizeChange: ((CGFloat) -> Void)? = nil
+
+    @State private var selected: String?
+    @State private var quickFilter: QuickFilter = .all
+    @FocusState private var searchFocused: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            searchBar
+            Rectangle().fill(Theme.hairline).frame(height: 1)
+            filterBar
+            Rectangle().fill(Theme.hairline).frame(height: 1)
+            sampleBar
+            content
+            Rectangle().fill(Theme.hairline).frame(height: 1)
+            footer
+        }
+        .frame(width: 380)
+        .background(Theme.paper)
+        .id(colorScheme)
+        .onAppear {
+            selectFirstIfNeeded()
+            updateSize()
+            searchFocused = true
+        }
+        .onChange(of: store.families.count) { _, _ in
+            selectFirstIfNeeded()
+            updateSize()
+        }
+        .onChange(of: store.search) { _, _ in
+            selectFirstIfNeeded()
+            updateSize()
+        }
+        .onChange(of: quickFilter) { _, _ in
+            selectFirstIfNeeded()
+            updateSize()
+        }
+        .alert("FontDock", isPresented: Binding(
+            get: { store.error != nil },
+            set: { if !$0 { store.error = nil } }
+        )) {
+            Button(L("好", "OK"), role: .cancel) { store.error = nil }
+        } message: {
+            Text(userMessage(for: store.error))
+        }
+    }
+
+    private var searchBar: some View {
+        HStack(spacing: 10) {
+            Text("⌕")
+                .font(Theme.serif(19))
+                .foregroundStyle(Theme.muted)
+
+            TextField("", text: $store.search, prompt: Text(L("搜索字体…", "Search fonts…")).foregroundColor(Theme.muted))
+                .textFieldStyle(.plain)
+                .font(Theme.ui(14))
+                .foregroundStyle(Theme.ink)
+                .focused($searchFocused)
+
+            Text("⌘F")
+                .font(Theme.mono(8))
+                .foregroundStyle(Theme.muted)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 2)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 3)
+                        .stroke(Theme.hairline, lineWidth: 1)
+                )
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 18)
+        .padding(.bottom, 14)
+    }
+
+    private var filterBar: some View {
+        HStack(spacing: 16) {
+            ForEach(QuickFilter.allCases) { filter in
+                Button {
+                    quickFilter = filter
+                } label: {
+                    Text(filter.label)
+                        .font(Theme.ui(9, weight: quickFilter == filter ? .medium : .regular))
+                        .foregroundStyle(quickFilter == filter ? Theme.ink : Theme.muted)
+                        .overlay(alignment: .bottom) {
+                            Rectangle()
+                                .fill(quickFilter == filter ? Theme.accent : Color.clear)
+                                .frame(height: 1)
+                                .offset(y: 3)
+                        }
+                }
+                .buttonStyle(.plain)
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+    }
+
+    private var sampleBar: some View {
+        HStack(spacing: 8) {
+            Text(L("预览", "Preview"))
+                .font(Theme.ui(8.5, weight: .semibold))
+                .foregroundStyle(Theme.muted)
+                .frame(minWidth: 28, alignment: .leading)
+
+            TextField("", text: sampleBinding(store), prompt: Text(L("输入文字，实时看效果…", "Type text to preview…")).foregroundColor(Theme.muted))
+                .textFieldStyle(.plain)
+                .font(Theme.ui(12))
+                .foregroundStyle(Theme.ink)
+
+            if !store.settings.sampleText.isEmpty {
+                Button(L("清除", "Clear")) {
+                    store.setSampleText("")
+                }
+                .buttonStyle(.plain)
+                .font(Theme.ui(9))
+                .foregroundStyle(Theme.accent)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 7)
+        .background(Theme.paper2.opacity(0.5))
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Theme.hairline).frame(height: 1)
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if store.families.isEmpty {
+            VStack(spacing: 14) {
+                Text(L("还没有字体", "No fonts yet"))
+                    .font(Theme.serif(24))
+                    .foregroundStyle(Theme.ink)
+                Button {
+                    if let urls = FontPicker.pick() {
+                        store.importFonts(urls)
+                    }
+                } label: {
+                    Text(L("导入字体", "Import fonts"))
+                        .font(Theme.ui(11, weight: .medium))
+                        .foregroundStyle(Theme.accent)
+                }
+                .buttonStyle(.plain)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.vertical, 40)
+        } else if visibleFamilies.isEmpty {
+            Text(L("没有匹配的字体", "No matching fonts"))
+                .font(Theme.serif(18))
+                .foregroundStyle(Theme.muted)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.vertical, 30)
+        } else {
+            ScrollView(.vertical, showsIndicators: false) {
+                LazyVStack(spacing: 0) {
+                    ForEach(Array(visibleFamilies.enumerated()), id: \.element.name) { index, family in
+                        popoverRow(family, index: index)
+                        Rectangle().fill(Theme.hairline).frame(height: 1)
+                    }
+                }
+            }
+            .frame(maxHeight: .infinity)
+        }
+    }
+
+    private func popoverRow(_ family: FontFamily, index: Int) -> some View {
+        let file = representativeFile(family)
+        return HStack(alignment: .top, spacing: 12) {
+            Text(String(format: "%02d", index + 1))
+                .font(Theme.mono(8))
+                .foregroundStyle(Theme.muted.opacity(0.8))
+                .frame(width: 14, alignment: .leading)
+                .padding(.top, 5)
+
+            VStack(alignment: .leading, spacing: 2) {
+                SpecimenTextView(
+                    filePath: file?.path ?? "",
+                    text: displayName(family),
+                    fontSize: 26,
+                    color: Theme.nsInk
+                )
+                .frame(height: 30)
+
+                SpecimenTextView(
+                    filePath: file?.path ?? "",
+                    text: previewText(for: family, store: store),
+                    fontSize: 12.5,
+                    color: Theme.nsMuted
+                )
+                .frame(height: 16)
+
+                Text(metaLine(family))
+                    .font(Theme.ui(8.5))
+                    .foregroundStyle(Theme.muted)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 6)
+
+            SpecimenSwitch(isOn: Binding(
+                get: { family.active },
+                set: { store.setActive(family, $0) }
+            ))
+            .padding(.top, 4)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 11)
+        .background(rowBackground(family))
+        .contentShape(Rectangle())
+        .onTapGesture { selected = family.name }
+        .contextMenu { AIBriefMenu(family: family, onEditTags: { editTags(for: family, store: store) }, onEditHint: { editHint(for: family, store: store) }) }
+    }
+
+    private func rowBackground(_ family: FontFamily) -> Color {
+        if selected == family.name { return Theme.accent.opacity(0.07) }
+        if family.active { return Theme.accent.opacity(0.04) }
+        return Color.clear
+    }
+
+    private var footer: some View {
+        HStack(spacing: 16) {
+            Button {
+                onOpenLibrary?()
+                NotificationCenter.default.post(name: .fontdockOpenAIPage, object: nil)
+            } label: {
+                HStack(spacing: 4) {
+                    Circle().fill(Theme.accent).frame(width: 4, height: 4)
+                    Text("MCP")
+                        .font(Theme.mono(8))
+                        .foregroundStyle(Theme.muted)
+                }
+            }
+            .buttonStyle(.plain)
+
+            Text(L("\(store.activeCount) 个已激活", "\(store.activeCount) active"))
+                .font(Theme.ui(9))
+                .foregroundStyle(Theme.muted)
+
+            Spacer()
+
+            Button(L("全部停用", "Deactivate all")) {
+                store.deactivateAll()
+            }
+            .buttonStyle(.plain)
+            .font(Theme.ui(9, weight: .medium))
+            .foregroundStyle(Theme.accent)
+
+            Menu {
+                Button(L("连接 AI…", "Connect AI…")) {
+                    onOpenLibrary?()
+                    NotificationCenter.default.post(name: .fontdockOpenAIPage, object: nil)
+                }
+                Button(L("字体库…", "Library…")) { onOpenLibrary?() }
+                Button(L("设置…", "Settings…")) {
+                    onOpenLibrary?()
+                    NotificationCenter.default.post(name: .fontdockOpenSettingsPage, object: nil)
+                }
+                Divider()
+                Button(L("退出", "Quit")) { NSApp.terminate(nil) }
+            } label: {
+                Text("···")
+                    .font(Theme.mono(12))
+                    .foregroundStyle(Theme.muted)
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+        }
+        .padding(.horizontal, 20)
+        .frame(height: 42)
+    }
+
+    private var visibleFamilies: [FontFamily] {
+        let base = store.filtered
+        switch quickFilter {
+        case .all:
+            return base
+        case .chinese:
+            return base.filter { ["zh", "mixed"].contains($0.primaryLanguage) }
+        case .latin:
+            return base.filter { $0.primaryLanguage == "latin" }
+        case .active:
+            return base.filter { $0.active }
+        }
+    }
+
+    private func selectFirstIfNeeded() {
+        if selected == nil || !visibleFamilies.contains(where: { $0.name == selected }) {
+            selected = visibleFamilies.first?.name
+        }
+    }
+
+    private func updateSize() {
+        let height: CGFloat
+        if store.families.isEmpty {
+            height = 230
+        } else if visibleFamilies.isEmpty {
+            height = 200
+        } else {
+            let rows = min(visibleFamilies.count, 6)
+            height = 58 + 36 + 32 + CGFloat(rows) * 74 + 42 + 2
+        }
+        onSizeChange?(height)
+    }
+}
+
+// MARK: - 字体库
+
+struct SpecimenLibraryView: View {
+    @ObservedObject var store: FontStore
+    @Environment(\.colorScheme) private var colorScheme
+
+    @State private var language: LanguageFilter = .all
+    @State private var category: CategoryFilter = .all
+    @State private var status: StatusFilter = .all
+    @State private var selection = Set<String>()
+    @State private var anchor: String?
+    @State private var detailID: String?
+    @State private var selectedWeights: [String: Int] = [:]
+    @State private var latestAIActivity: AIActivity?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            topStrip
+            header
+            filterBlock
+            previewBar
+            actionBar
+            Rectangle().fill(Theme.hairline).frame(height: 1)
+            list
+            Rectangle().fill(Theme.hairline).frame(height: 1)
+            footer
+        }
+        .background(Theme.paper)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .id(colorScheme)
+        .onAppear {
+            refreshAIActivity()
+        }
+    }
+
+    private var topStrip: some View {
+        HStack {
+            Text(L("FONTDOCK — 字体标本索引", "FONTDOCK — Type Specimen Index"))
+                .font(Theme.ui(9, weight: .medium))
+                .tracking(0.6)
+                .foregroundStyle(Theme.muted)
+            Spacer()
+            Text(L("\(store.families.count) 款", "\(store.families.count) families"))
+                .font(Theme.ui(9))
+                .tracking(0.4)
+                .foregroundStyle(Theme.muted)
+        }
+        .padding(.leading, 28)
+        .padding(.trailing, 28)
+        .padding(.top, 30)
+        .padding(.bottom, 4)
+    }
+
+    private var header: some View {
+        HStack(alignment: .bottom) {
+            Text(L("字体库", "Library"))
+                .font(Theme.serif(44))
+                .tracking(-0.5)
+                .foregroundStyle(Theme.ink)
+
+            Spacer()
+
+            HStack(spacing: 8) {
+                TextField("", text: $store.search, prompt: Text(L("搜索…", "Search…")).foregroundColor(Theme.muted))
+                    .textFieldStyle(.plain)
+                    .font(Theme.ui(12))
+                    .foregroundStyle(Theme.ink)
+                    .frame(width: 220)
+
+                Text("⌘F")
+                    .font(Theme.mono(8))
+                    .foregroundStyle(Theme.muted)
+            }
+            .padding(.bottom, 7)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(Theme.hairline).frame(height: 1)
+            }
+        }
+        .padding(.horizontal, 28)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
+    }
+
+    private var filterBlock: some View {
+        VStack(spacing: 0) {
+            filterRow(
+                L("语言", "Language"),
+                options: LanguageFilter.allCases.map { FilterOption(value: $0, label: $0.label) },
+                selected: language,
+                count: languageCount,
+                onSelect: { language = $0 }
+            )
+            filterRow(
+                L("类别", "Category"),
+                options: CategoryFilter.allCases.map { FilterOption(value: $0, label: $0.label) },
+                selected: category,
+                count: categoryCount,
+                onSelect: { category = $0 }
+            )
+            filterRow(
+                L("状态", "Status"),
+                options: StatusFilter.allCases.map { FilterOption(value: $0, label: $0.label) },
+                selected: status,
+                count: statusCount,
+                onSelect: { status = $0 }
+            )
+
+            if isFiltering {
+                HStack {
+                    Spacer()
+                    Button(L("重置筛选", "Reset filters")) {
+                        language = .all
+                        category = .all
+                        status = .all
+                        selection.removeAll()
+                        detailID = nil
+                    }
+                    .buttonStyle(.plain)
+                    .font(Theme.ui(9))
+                    .foregroundStyle(Theme.accent)
+                }
+                .padding(.horizontal, 28)
+                .padding(.bottom, 6)
+            }
+        }
+        .padding(.bottom, 4)
+    }
+
+    private func filterRow<Value: Hashable>(
+        _ title: String,
+        options: [FilterOption<Value>],
+        selected: Value,
+        count: @escaping (Value) -> Int,
+        onSelect: @escaping (Value) -> Void
+    ) -> some View {
+        HStack(spacing: 14) {
+            Text(title)
+                .font(Theme.ui(8.5, weight: .semibold))
+                .foregroundStyle(Theme.muted)
+                .frame(minWidth: 32, alignment: .leading)
+
+            ForEach(options) { option in
+                Button {
+                    onSelect(option.value)
+                } label: {
+                    Text("\(option.label) \(count(option.value))")
+                        .font(Theme.ui(9, weight: selected == option.value ? .medium : .regular))
+                        .foregroundStyle(selected == option.value ? Theme.ink : Theme.muted)
+                        .overlay(alignment: .bottom) {
+                            Rectangle()
+                                .fill(selected == option.value ? Theme.accent : Color.clear)
+                                .frame(height: 1)
+                                .offset(y: 2)
+                        }
+                }
+                .buttonStyle(.plain)
+            }
+
+            Spacer()
+        }
+        .padding(.horizontal, 28)
+        .frame(height: 22)
+    }
+
+    private var isFiltering: Bool {
+        language != .all || category != .all || status != .all
+    }
+
+    private var previewBar: some View {
+        HStack(spacing: 10) {
+            Text(L("预览", "Preview"))
+                .font(Theme.ui(8.5, weight: .semibold))
+                .foregroundStyle(Theme.muted)
+                .frame(minWidth: 32, alignment: .leading)
+
+            TextField("", text: sampleBinding(store), prompt: Text(L("输入文字，实时看效果…", "Type text to preview…")).foregroundColor(Theme.muted))
+                .textFieldStyle(.plain)
+                .font(Theme.ui(12))
+                .foregroundStyle(Theme.ink)
+
+            if !store.settings.sampleText.isEmpty {
+                Button(L("清除", "Clear")) {
+                    store.setSampleText("")
+                }
+                .buttonStyle(.plain)
+                .font(Theme.ui(9))
+                .foregroundStyle(Theme.accent)
+            }
+
+            Spacer()
+        }
+        .padding(.horizontal, 28)
+        .frame(height: 30)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Theme.hairline).frame(height: 1)
+        }
+    }
+
+    private var actionBar: some View {
+        HStack(spacing: 16) {
+            actionButton(L("导入", "Import")) {
+                if let urls = FontPicker.pick() {
+                    store.importFonts(urls)
+                }
+            }
+            actionButton(L("挂载", "Mount")) {
+                if let url = FontPicker.pickDirectory() {
+                    store.addMountedFolder(url)
+                }
+            }
+            actionButton(L("重扫", "Rescan")) {
+                store.rescan()
+            }
+
+            Spacer()
+
+            if store.isWorking {
+                ProgressView(value: store.workProgress)
+                    .frame(width: 100)
+                Text(store.workLabel)
+                    .font(Theme.ui(9))
+                    .foregroundStyle(Theme.muted)
+            }
+
+            actionButton(L("激活 \(selection.count)", "Activate \(selection.count)"), enabled: !selection.isEmpty, accent: true) {
+                store.setActive(selectedFamilies, true)
+            }
+            actionButton(L("停用 \(selection.count)", "Deactivate \(selection.count)"), enabled: !selection.isEmpty) {
+                store.setActive(selectedFamilies, false)
+            }
+        }
+        .padding(.horizontal, 28)
+        .frame(height: 38)
+    }
+
+    private func actionButton(_ title: String, enabled: Bool = true, accent: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(Theme.ui(9, weight: .medium))
+                .foregroundStyle(enabled ? (accent ? Theme.accent : Theme.ink) : Theme.muted.opacity(0.45))
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+    }
+
+    private var list: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            LazyVStack(spacing: 0) {
+                if visibleFamilies.isEmpty {
+                    VStack(spacing: 12) {
+                        Text(L("这个筛选下没有字体", "No fonts in this filter"))
+                            .font(Theme.serif(22))
+                            .foregroundStyle(Theme.muted)
+                        Button(L("导入字体", "Import fonts")) {
+                            if let urls = FontPicker.pick() {
+                                store.importFonts(urls)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .font(Theme.ui(10, weight: .medium))
+                        .foregroundStyle(Theme.accent)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 80)
+                } else {
+                    ForEach(Array(visibleFamilies.enumerated()), id: \.element.name) { index, family in
+                        libraryRow(family, index: index)
+                    }
+                }
+            }
+        }
+        .frame(maxHeight: .infinity)
+    }
+
+    private func libraryRow(_ family: FontFamily, index: Int) -> some View {
+        let file = selectedFile(family)
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 18) {
+                Button {
+                    handleTap(family)
+                } label: {
+                    HStack(alignment: .top, spacing: 18) {
+                        Text(String(format: "%02d", index + 1))
+                            .font(Theme.mono(9))
+                            .foregroundStyle(Theme.muted.opacity(0.8))
+                            .frame(width: 20, alignment: .leading)
+                            .padding(.top, 10)
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            SpecimenTextView(
+                                filePath: file?.path ?? "",
+                                text: displayName(family),
+                                fontSize: 32,
+                                color: Theme.nsInk
+                            )
+                            .frame(height: 38)
+
+                            SpecimenTextView(
+                                filePath: file?.path ?? "",
+                                text: previewText(for: family, store: store),
+                                fontSize: 14.5,
+                                color: Theme.nsMuted
+                            )
+                            .frame(height: 18)
+
+                            if !family.tagList.isEmpty {
+                                Text(family.tagList.joined(separator: " · "))
+                                    .font(Theme.ui(8))
+                                    .foregroundStyle(Theme.accent.opacity(0.85))
+                                    .lineLimit(1)
+                            }
+                        }
+
+                        Spacer(minLength: 12)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(languageLabel(family.primaryLanguage))
+                            Text(categoryLabel(family.files.first?.category))
+                            Text(licenseLabel(licenseInfo(for: family).kind))
+                            Text(statusText(family))
+                                .foregroundStyle(statusColor(family))
+                        }
+                        .font(Theme.ui(8.5))
+                        .foregroundStyle(Theme.muted)
+                        .frame(width: 76, alignment: .leading)
+                        .padding(.top, 6)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("\(displayName(family)), \(metaLine(family)), \(statusText(family))"))
+
+                Menu {
+                    AIBriefMenu(family: family, weight: selectedWeights[family.name], onEditTags: { editTags(for: family, store: store) }, onEditHint: { editHint(for: family, store: store) })
+                } label: {
+                    Text("AI")
+                        .font(Theme.mono(7))
+                        .foregroundStyle(Theme.muted)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .padding(.top, 11)
+                .help(L("复制给 AI", "Copy for AI"))
+
+                SpecimenSwitch(isOn: Binding(
+                    get: { family.active },
+                    set: { store.setActive(family, $0) }
+                ))
+                .padding(.top, 9)
+            }
+            .padding(.horizontal, 28)
+            .padding(.vertical, 14)
+
+            if family.weights.count > 1 {
+                weightStrip(family)
+                    .padding(.leading, 66)
+                    .padding(.trailing, 28)
+                    .padding(.bottom, 8)
+            }
+
+            if detailID == family.name {
+                detail(family)
+                    .padding(.leading, 66)
+                    .padding(.trailing, 28)
+                    .padding(.bottom, 14)
+            }
+        }
+        .background(rowBackground(family))
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Theme.hairline).frame(height: 1)
+        }
+        .contextMenu { AIBriefMenu(family: family, weight: selectedWeights[family.name], onEditTags: { editTags(for: family, store: store) }, onEditHint: { editHint(for: family, store: store) }) }
+    }
+
+    private func selectedFile(_ family: FontFamily) -> FontFile? {
+        if let weight = selectedWeights[family.name],
+           let file = family.files.first(where: { $0.weight == weight }) {
+            return file
+        }
+        return family.representativeFile
+    }
+
+    private func weightStrip(_ family: FontFamily) -> some View {
+        let selected = selectedWeights[family.name] ?? family.representativeFile?.weight ?? 400
+        return HStack(spacing: 14) {
+            ForEach(family.weights, id: \.self) { weight in
+                Button {
+                    selectedWeights[family.name] = weight
+                } label: {
+                    Text("\(weight)")
+                        .font(Theme.mono(8))
+                        .foregroundStyle(selected == weight ? Theme.accent : Theme.muted)
+                        .overlay(alignment: .bottom) {
+                            Rectangle()
+                                .fill(selected == weight ? Theme.accent : Color.clear)
+                                .frame(height: 1)
+                                .offset(y: 2)
+                        }
+                }
+                .buttonStyle(.plain)
+                .help(family.files.first(where: { $0.weight == weight })?.style ?? "")
+            }
+            if family.files.contains(where: { $0.isVariable == true }) {
+                Text(L("可变", "Variable"))
+                    .font(Theme.ui(8))
+                    .foregroundStyle(Theme.muted)
+            }
+            Spacer()
+        }
+    }
+
+    private func detail(_ family: FontFamily) -> some View {
+        let info = licenseInfo(for: family)
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(info.copyright ?? L("字体元数据里没有版权信息", "No copyright info in font metadata"))
+                .font(Theme.ui(8.5))
+                .foregroundStyle(Theme.muted)
+                .lineLimit(2)
+                .textSelection(.enabled)
+
+            HStack(spacing: 14) {
+                Text(L("来源：\(sourceLabel(family.files.first?.sourceID))", "Source: \(sourceLabel(family.files.first?.sourceID))"))
+                    .font(Theme.ui(8.5))
+                    .foregroundStyle(Theme.muted)
+                if let urlString = info.url, let url = URL(string: urlString) {
+                    Link(L("查看许可 ↗", "View license ↗"), destination: url)
+                        .font(Theme.ui(8.5))
+                        .foregroundStyle(Theme.accent)
+                }
+            }
+        }
+    }
+
+    private var footer: some View {
+        HStack(spacing: 14) {
+            Button {
+                NotificationCenter.default.post(name: .fontdockOpenAIPage, object: nil)
+            } label: {
+                HStack(spacing: 5) {
+                    Circle().fill(Theme.accent).frame(width: 4, height: 4)
+                    Text("MCP \(MCP.toolCount) tools · LOCAL · 0 cloud")
+                        .font(Theme.mono(7.5))
+                        .foregroundStyle(Theme.muted)
+                    if let latestAIActivity {
+                        Text(L("· 最近调用 \(relativeTime(latestAIActivity.at))", "· last call \(relativeTime(latestAIActivity.at))"))
+                            .font(Theme.mono(7.5))
+                            .foregroundStyle(Theme.muted)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+
+            Text(L("⌘O 导入字体", "⌘O Import fonts"))
+                .font(Theme.ui(8.5))
+                .foregroundStyle(Theme.muted)
+
+            Spacer()
+            Text(L("\(visibleFamilies.count) 个可见", "\(visibleFamilies.count) visible"))
+                .font(Theme.ui(8.5))
+                .foregroundStyle(Theme.muted)
+        }
+        .padding(.horizontal, 28)
+        .frame(height: 34)
+    }
+
+    private func refreshAIActivity() {
+        latestAIActivity = AIActivityLog.recent(store: store, limit: 1).first
+    }
+
+    private func relativeTime(_ date: Date) -> String {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.unitsStyle = .short
+        return formatter.localizedString(for: date, relativeTo: Date())
+    }
+
+    private func rowBackground(_ family: FontFamily) -> Color {
+        if selection.contains(family.name) { return Theme.accent.opacity(0.07) }
+        if family.active { return Theme.accent.opacity(0.035) }
+        return Color.clear
+    }
+
+    private var visibleFamilies: [FontFamily] {
+        store.filtered.filter { family in
+            language.matches(family.primaryLanguage) &&
+            category.matches(family.files.first?.category) &&
+            status.matches(family)
+        }
+    }
+
+    private var selectedFamilies: [FontFamily] {
+        store.families.filter { selection.contains($0.name) }
+    }
+
+    private func languageCount(_ filter: LanguageFilter) -> Int {
+        store.families.filter { filter.matches($0.primaryLanguage) }.count
+    }
+
+    private func categoryCount(_ filter: CategoryFilter) -> Int {
+        store.families.filter { filter.matches($0.files.first?.category) }.count
+    }
+
+    private func statusCount(_ filter: StatusFilter) -> Int {
+        store.families.filter { filter.matches($0) }.count
+    }
+
+    private func handleTap(_ family: FontFamily) {
+        let flags = NSEvent.modifierFlags
+
+        if flags.contains(.shift),
+           let anchor,
+           let start = visibleFamilies.firstIndex(where: { $0.name == anchor }),
+           let end = visibleFamilies.firstIndex(where: { $0.name == family.name }) {
+            let range = start <= end ? start...end : end...start
+            selection = Set(visibleFamilies[range].map(\.name))
+        } else if flags.contains(.command) {
+            if selection.contains(family.name) {
+                selection.remove(family.name)
+            } else {
+                selection.insert(family.name)
+            }
+            anchor = family.name
+        } else {
+            selection = [family.name]
+            anchor = family.name
+        }
+        detailID = family.name
+    }
+}
+
+// MARK: - 设置
+
+struct SettingsPage: View {
+    @ObservedObject var store: FontStore
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 18) {
+                Text(L("设置", "Settings"))
+                    .font(Theme.serif(30))
+                    .foregroundStyle(Theme.ink)
+                    .padding(.bottom, 6)
+
+                sectionLabel(L("字体库", "Library"))
+                HStack(spacing: 12) {
+                    Text(store.libraryPathDisplay)
+                        .font(Theme.mono(9))
+                        .foregroundStyle(Theme.muted)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer()
+                    Button(L("更改…", "Change…")) {
+                        if let url = FontPicker.pickDirectory() {
+                            store.setLibraryPath(url)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .font(Theme.ui(10, weight: .medium))
+                    .foregroundStyle(Theme.accent)
+                }
+
+                sectionLabel(L("挂载目录", "Mounted folders"))
+                VStack(alignment: .leading, spacing: 6) {
+                    if store.settings.mountedPaths.isEmpty {
+                        Text(L("未挂载目录", "No mounted folders"))
+                            .font(Theme.ui(9))
+                            .foregroundStyle(Theme.muted)
+                    }
+                    ForEach(store.settings.mountedPaths, id: \.self) { path in
+                        HStack(spacing: 8) {
+                            Text(path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
+                                .font(Theme.mono(8.5))
+                                .foregroundStyle(Theme.muted)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Spacer()
+                            Button {
+                                store.removeMountedFolder(path)
+                            } label: {
+                                Text(L("移除", "Remove"))
+                                    .font(Theme.ui(9))
+                                    .foregroundStyle(Theme.accent)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    Button(L("添加目录…", "Add folder…")) {
+                        if let url = FontPicker.pickDirectory() {
+                            store.addMountedFolder(url)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .font(Theme.ui(10, weight: .medium))
+                    .foregroundStyle(Theme.accent)
+                }
+
+                sectionLabel(L("行为", "Behavior"))
+                HStack(alignment: .top, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(L("关闭面板时停用全部字体", "Deactivate all fonts when closing the panel"))
+                            .font(Theme.ui(11))
+                            .foregroundStyle(Theme.ink)
+                        Text(L("字体文件留在字体库里，只是暂时不注册到系统", "Font files stay in the library; they are only unregistered from the system."))
+                            .font(Theme.ui(9))
+                            .foregroundStyle(Theme.muted)
+                    }
+                    Spacer()
+                    SpecimenSwitch(isOn: Binding(
+                        get: { store.settings.closePopoverUnloads },
+                        set: { store.setClosePopoverUnloads($0) }
+                    ))
+                    .padding(.top, 2)
+                }
+
+                HStack(spacing: 14) {
+                    Button(L("重新扫描", "Rescan")) { store.rescan() }
+                        .buttonStyle(.plain)
+                        .font(Theme.ui(10, weight: .medium))
+                        .foregroundStyle(Theme.accent)
+                    if store.isWorking {
+                        ProgressView(value: store.workProgress)
+                            .frame(width: 120)
+                        Text(store.workLabel)
+                            .font(Theme.ui(9))
+                            .foregroundStyle(Theme.muted)
+                    }
+                    Spacer()
+                }
+            }
+            .frame(maxWidth: 880, alignment: .leading)
+            .padding(.horizontal, 28)
+            .padding(.top, 12)
+            .padding(.bottom, 40)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .id(colorScheme)
+    }
+
+    private func sectionLabel(_ text: String) -> some View {
+        Text(text)
+            .font(Theme.ui(8.5, weight: .semibold))
+            .tracking(0.5)
+            .foregroundStyle(Theme.muted)
+    }
+}

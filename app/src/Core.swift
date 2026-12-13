@@ -1,0 +1,1001 @@
+import Foundation
+import CoreText
+import CryptoKit
+import Combine
+import Darwin
+
+// MARK: - 错误
+
+enum FontDockError: Error {
+    case noImportableFonts
+    case copyFailed(file: String, reason: String)
+    case unreadableFont(file: String)
+    case registerFailed(family: String, files: [String])
+    case archiveFailed(file: String, reason: String)
+    case dataVersionTooNew(Int)
+    case libraryCorrupted(String)
+    case noLibrary(String)
+}
+
+// MARK: - 配置 / 设置
+
+struct AppConfig {
+    var supportFolderName = "FontDock"
+    var currentDataVersion = 1
+}
+
+struct Settings: Codable {
+    var libraryPath: String
+    var mountedPaths: [String]
+    var closePopoverUnloads: Bool
+    var sampleText: String
+    var allowAIRead: Bool
+    var allowAIRender: Bool
+    var allowAIImport: Bool
+    var allowAIActivate: Bool
+
+    init(
+        libraryPath: String,
+        mountedPaths: [String] = [],
+        closePopoverUnloads: Bool = false,
+        sampleText: String = "",
+        allowAIRead: Bool = true,
+        allowAIRender: Bool = true,
+        allowAIImport: Bool = false,
+        allowAIActivate: Bool = false
+    ) {
+        self.libraryPath = libraryPath
+        self.mountedPaths = mountedPaths
+        self.closePopoverUnloads = closePopoverUnloads
+        self.sampleText = sampleText
+        self.allowAIRead = allowAIRead
+        self.allowAIRender = allowAIRender
+        self.allowAIImport = allowAIImport
+        self.allowAIActivate = allowAIActivate
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case libraryPath, mountedPaths, closePopoverUnloads, sampleText
+        case allowAIRead, allowAIRender, allowAIImport, allowAIActivate
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        libraryPath = try container.decode(String.self, forKey: .libraryPath)
+        mountedPaths = try container.decodeIfPresent([String].self, forKey: .mountedPaths) ?? []
+        closePopoverUnloads = try container.decodeIfPresent(Bool.self, forKey: .closePopoverUnloads) ?? false
+        sampleText = try container.decodeIfPresent(String.self, forKey: .sampleText) ?? ""
+        allowAIRead = try container.decodeIfPresent(Bool.self, forKey: .allowAIRead) ?? true
+        allowAIRender = try container.decodeIfPresent(Bool.self, forKey: .allowAIRender) ?? true
+        allowAIImport = try container.decodeIfPresent(Bool.self, forKey: .allowAIImport) ?? false
+        allowAIActivate = try container.decodeIfPresent(Bool.self, forKey: .allowAIActivate) ?? false
+    }
+}
+
+struct ImportSummary {
+    var imported = 0
+    var failures: [FontDockError] = []
+}
+
+// MARK: - 模型
+
+struct FontFile: Codable, Identifiable, Hashable {
+    var id: String { path }
+    let path: String
+    let family: String
+    let style: String
+    let postScriptName: String
+    let faceCount: Int
+    var localizedName: String? = nil
+    var languages: [String]? = nil
+    var primaryLanguage: String? = nil
+    var category: String? = nil
+    var weight: Int? = nil
+    var width: Int? = nil
+    var isVariable: Bool? = nil
+    var embeddingType: Int? = nil
+    var glyphCount: Int? = nil
+    var foundry: String? = nil
+    var designer: String? = nil
+    var licenseKind: String? = nil
+    var licenseName: String? = nil
+    var licenseURL: String? = nil
+    /// 许可识别置信度（high/medium/low），license 字段来自 name 表还是推断。
+    var licenseConfidence: String? = nil
+    var copyright: String? = nil
+    var sourceID: String? = nil
+    /// 文件内容的 SHA-256；用于检测同一路径文件被替换。
+    var sha256: String? = nil
+    var missing: Bool? = nil
+}
+
+struct FontFamily: Codable, Identifiable, Hashable {
+    var id: String { name }
+    let name: String
+    var files: [FontFile]
+    var active: Bool
+    /// 语义标签（气质/用途），人可编辑、AI 可读可筛；旧 library.json 缺省为 nil。
+    var tags: [String]? = nil
+    /// 面向 AI 的使用说明（人可编辑）：适合什么、注意什么。
+    var usageHint: String? = nil
+
+    var tagList: [String] { tags ?? [] }
+
+    var weights: [Int] {
+        Array(Set(files.compactMap { $0.weight })).sorted()
+    }
+
+    var representativeFile: FontFile? {
+        files.min {
+            abs(($0.weight ?? 400) - 400) < abs(($1.weight ?? 400) - 400)
+        } ?? files.first
+    }
+
+    var primaryLanguage: String {
+        files.first?.primaryLanguage ?? "other"
+    }
+
+    var localizedName: String? {
+        files.first?.localizedName
+    }
+}
+
+struct LibraryData: Codable {
+    var version: Int
+    var families: [FontFamily]
+
+    init(version: Int = 1, families: [FontFamily] = []) {
+        self.version = version
+        self.families = families
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case version, families
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        families = try container.decodeIfPresent([FontFamily].self, forKey: .families) ?? []
+    }
+}
+
+struct JournalData: Codable {
+    var version: Int
+    var registered: [String]
+
+    init(version: Int = 1, registered: [String] = []) {
+        self.version = version
+        self.registered = registered
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case version, registered
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        registered = try container.decodeIfPresent([String].self, forKey: .registered) ?? []
+    }
+}
+
+// MARK: - 元数据解析
+
+struct FontMetadata {
+    let family: String
+    let localizedName: String?
+    let style: String
+    let postScriptName: String
+    let faceCount: Int
+    let languages: [String]
+    let primaryLanguage: String
+    let category: String
+    let weight: Int
+    let width: Int
+    let isVariable: Bool
+    let embeddingType: Int?
+    let glyphCount: Int
+    let foundry: String?
+    let designer: String?
+    let license: LicenseInfo
+}
+
+enum FontFileParser {
+    static func enumerateFonts(in directory: URL) -> [URL] {
+        let fm = FileManager.default
+        guard let enumerator = fm.enumerator(at: directory, includingPropertiesForKeys: nil) else {
+            return []
+        }
+        var urls: [URL] = []
+        for case let url as URL in enumerator {
+            let ext = url.pathExtension.lowercased()
+            if ["ttf", "otf", "ttc", "otc"].contains(ext) {
+                urls.append(url)
+            }
+        }
+        return urls
+    }
+
+    /// 复制（可选）并解析一个字体文件。
+    static func parse(fileURL: URL, copyInto library: URL?, sourceID: String) -> FontFile? {
+        guard let data = try? Data(contentsOf: fileURL) else { return nil }
+        let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+
+        let finalPath: String
+        if let library {
+            let destination = library.appendingPathComponent(String(hash.prefix(16)) + "-" + fileURL.lastPathComponent)
+            if !FileManager.default.fileExists(atPath: destination.path) {
+                do {
+                    try FileManager.default.copyItem(at: fileURL, to: destination)
+                } catch {
+                    return nil
+                }
+            }
+            finalPath = destination.path
+        } else {
+            finalPath = fileURL.standardizedFileURL.path
+        }
+
+        guard let metadata = metadata(at: finalPath, data: data) else { return nil }
+        return FontFile(
+            path: finalPath,
+            family: metadata.family,
+            style: metadata.style,
+            postScriptName: metadata.postScriptName,
+            faceCount: metadata.faceCount,
+            localizedName: metadata.localizedName,
+            languages: metadata.languages,
+            primaryLanguage: metadata.primaryLanguage,
+            category: metadata.category,
+            weight: metadata.weight,
+            width: metadata.width,
+            isVariable: metadata.isVariable,
+            embeddingType: metadata.embeddingType,
+            glyphCount: metadata.glyphCount,
+            foundry: metadata.foundry,
+            designer: metadata.designer,
+            licenseKind: metadata.license.kind.rawValue,
+            licenseName: metadata.license.name,
+            licenseURL: metadata.license.url,
+            licenseConfidence: metadata.license.confidence.rawValue,
+            copyright: metadata.license.copyright,
+            sourceID: sourceID,
+            sha256: hash,
+            missing: false
+        )
+    }
+
+    static func metadata(at path: String, data: Data? = nil) -> FontMetadata? {
+        let url = URL(fileURLWithPath: path)
+        guard let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor],
+              let first = descriptors.first else {
+            return nil
+        }
+        let font = CTFontCreateWithFontDescriptor(first, 16, nil)
+
+        var actualLanguage: Unmanaged<CFString>?
+        let localized = CTFontCopyLocalizedName(font, kCTFontFamilyNameKey, &actualLanguage) as String?
+
+        let fontData = data ?? (try? Data(contentsOf: url))
+        let openType = fontData.flatMap { OpenTypeParser.parse(data: $0) }
+
+        let family = openType?.typographicFamily
+            ?? openType?.family
+            ?? name(font, kCTFontFamilyNameKey)
+            ?? url.deletingPathExtension().lastPathComponent
+        let style = openType?.typographicSubfamily
+            ?? openType?.subfamily
+            ?? name(font, kCTFontStyleNameKey)
+            ?? "Regular"
+        let postScriptName = openType?.postScriptName
+            ?? name(font, kCTFontNameAttribute)
+            ?? family
+        let foundry = name(font, kCTFontManufacturerNameKey)
+        let designer = name(font, kCTFontDesignerNameKey)
+
+        let language = detectLanguage(font)
+        let category = detectCategory(family: family, style: style)
+        let detected = detectWeightWidth(style: style)
+        let weight = openType?.weight ?? detected.0
+        let width = openType?.width ?? detected.1
+        let isVariable = openType?.hasVariableAxes ?? false
+        let embeddingType = openType?.embedding
+        let glyphCount = Int(CTFontGetGlyphCount(font))
+
+        return FontMetadata(
+            family: family,
+            localizedName: (localized == family) ? nil : localized,
+            style: style,
+            postScriptName: postScriptName,
+            faceCount: descriptors.count,
+            languages: language.languages,
+            primaryLanguage: language.primary,
+            category: category,
+            weight: weight,
+            width: width,
+            isVariable: isVariable,
+            embeddingType: embeddingType,
+            glyphCount: glyphCount,
+            foundry: foundry,
+            designer: designer,
+            license: LicenseInspector.inspect(filePath: path)
+        )
+    }
+
+    private static func name(_ font: CTFont, _ key: CFString) -> String? {
+        CTFontCopyName(font, key) as String?
+    }
+
+    private static func detectLanguage(_ font: CTFont) -> (languages: [String], primary: String) {
+        let charset = CTFontCopyCharacterSet(font)
+
+        func count(_ range: ClosedRange<UInt32>) -> Int {
+            var n = 0
+            for codePoint in range where CFCharacterSetIsLongCharacterMember(charset, codePoint) {
+                n += 1
+            }
+            return n
+        }
+
+        let cjk = count(0x4E00...0x9FFF)
+        let latin = count(0x0041...0x024F)
+        let kana = count(0x3040...0x30FF)
+        let hangul = count(0xAC00...0xD7A3)
+        let cyrillic = count(0x0400...0x04FF)
+        let greek = count(0x0370...0x03FF)
+        let arabic = count(0x0600...0x06FF)
+
+        var languages: [String] = []
+        if cjk >= 1_000 { languages.append("zh") }
+        if latin >= 100 { languages.append("latin") }
+        if kana >= 50 { languages.append("ja") }
+        if hangul >= 500 { languages.append("ko") }
+        if cyrillic >= 50 { languages.append("cyrillic") }
+        if greek >= 50 { languages.append("greek") }
+        if arabic >= 50 { languages.append("arabic") }
+
+        let primary: String
+        if cjk >= 3_000 && latin >= 200 {
+            primary = "mixed"
+        } else if cjk >= 3_000 {
+            primary = "zh"
+        } else if hangul >= 1_000 {
+            primary = "ko"
+        } else if kana >= 100 {
+            primary = "ja"
+        } else if latin >= 100 {
+            primary = "latin"
+        } else if cyrillic >= 50 {
+            primary = "cyrillic"
+        } else if greek >= 50 {
+            primary = "greek"
+        } else if arabic >= 50 {
+            primary = "arabic"
+        } else {
+            primary = "other"
+        }
+        return (languages, primary)
+    }
+
+    private static func detectCategory(family: String, style: String) -> String {
+        let text = (family + " " + style).lowercased()
+        if text.contains("mono") || text.contains("code") || text.contains("courier") {
+            return "monospace"
+        }
+        if text.contains("script") || text.contains("hand") || text.contains("brush") || text.contains("calligraph") {
+            return "script"
+        }
+        if text.contains("display") || text.contains("decor") || text.contains("poster") || text.contains("ornament") {
+            return "display"
+        }
+        if text.contains("serif") || text.contains("times") || text.contains("georgia") || text.contains("song") {
+            return "serif"
+        }
+        return "sans"
+    }
+
+    private static func detectWeightWidth(style: String) -> (Int, Int) {
+        let text = style.lowercased()
+        let weight: Int
+        if text.contains("thin") { weight = 100 }
+        else if text.contains("extra light") || text.contains("extralight") || text.contains("ultra light") { weight = 200 }
+        else if text.contains("light") { weight = 300 }
+        else if text.contains("medium") { weight = 500 }
+        else if text.contains("semi bold") || text.contains("semibold") || text.contains("demi") { weight = 600 }
+        else if text.contains("extra bold") || text.contains("extrabold") || text.contains("ultra bold") { weight = 800 }
+        else if text.contains("black") || text.contains("heavy") { weight = 900 }
+        else if text.contains("bold") { weight = 700 }
+        else { weight = 400 }
+
+        let width: Int
+        if text.contains("condensed") || text.contains("narrow") { width = 3 }
+        else if text.contains("expanded") || text.contains("wide") { width = 7 }
+        else { width = 5 }
+        return (weight, width)
+    }
+}
+
+// MARK: - 核心
+
+final class FontStore: ObservableObject {
+    @Published var families: [FontFamily] = []
+    @Published var settings: Settings
+    @Published var search = ""
+    @Published var error: FontDockError?
+    @Published var lastImport: ImportSummary?
+    @Published var isWorking = false
+    @Published var workProgress: Double = 0
+    @Published var workLabel = ""
+
+    let config: AppConfig
+
+    private let configRoot: URL
+    private let libraryURL: URL
+    private let journalURL: URL
+    private let settingsURL: URL
+    private var registered = Set<String>()
+    private var lockFD: Int32 = -1
+    private var canWriteLibrary = true
+
+    init(config: AppConfig = AppConfig(), root: URL? = nil, libraryOverride: URL? = nil) {
+        self.config = config
+        let base = root ?? FileManager.default
+            .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent(config.supportFolderName, isDirectory: true)
+        self.configRoot = base
+        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+
+        let settingsURL = base.appendingPathComponent("settings.json")
+        self.settingsURL = settingsURL
+        self.libraryURL = base.appendingPathComponent("library.json")
+        self.journalURL = base.appendingPathComponent("journal.json")
+        let defaultLibrary = base.appendingPathComponent("Fonts", isDirectory: true).path
+        self.settings = Self.loadSettings(from: settingsURL, defaultLibrary: defaultLibrary)
+        if let libraryOverride {
+            self.settings.libraryPath = libraryOverride.path
+        }
+
+        try? FileManager.default.createDirectory(
+            at: URL(fileURLWithPath: settings.libraryPath, isDirectory: true),
+            withIntermediateDirectories: true
+        )
+        loadLibrary()
+    }
+
+    // MARK: 路径与设置
+
+    var libraryRoot: URL {
+        URL(fileURLWithPath: settings.libraryPath, isDirectory: true)
+    }
+
+    var dataRoot: URL {
+        configRoot
+    }
+
+    var libraryPathDisplay: String {
+        settings.libraryPath.replacingOccurrences(of: NSHomeDirectory(), with: "~")
+    }
+
+    func setLibraryPath(_ url: URL) {
+        let path = url.standardizedFileURL.path
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        settings.libraryPath = path
+        saveSettings()
+        scanAll()
+    }
+
+    func setClosePopoverUnloads(_ value: Bool) {
+        settings.closePopoverUnloads = value
+        saveSettings()
+    }
+
+    func setSampleText(_ text: String) {
+        guard settings.sampleText != text else { return }
+        settings.sampleText = text
+        saveSettings()
+    }
+
+    func setAllowAIRead(_ value: Bool) {
+        settings.allowAIRead = value
+        saveSettings()
+    }
+
+    func setAllowAIRender(_ value: Bool) {
+        settings.allowAIRender = value
+        saveSettings()
+    }
+
+    func setAllowAIImport(_ value: Bool) {
+        settings.allowAIImport = value
+        saveSettings()
+    }
+
+    func setAllowAIActivate(_ value: Bool) {
+        settings.allowAIActivate = value
+        saveSettings()
+    }
+
+    func addMountedFolder(_ url: URL) {
+        let path = url.standardizedFileURL.path
+        guard !settings.mountedPaths.contains(path) else { return }
+        settings.mountedPaths.append(path)
+        saveSettings()
+        scanAll()
+    }
+
+    func removeMountedFolder(_ path: String) {
+        settings.mountedPaths.removeAll { $0 == path }
+        for family in families {
+            for file in family.files where file.sourceID == path {
+                _ = unregister(path: file.path)
+                registered.remove(file.path)
+            }
+        }
+        for index in families.indices.reversed() {
+            families[index].files.removeAll { $0.sourceID == path }
+            if families[index].files.isEmpty {
+                families.remove(at: index)
+            }
+        }
+        writeJournal()
+        saveLibrary()
+        saveSettings()
+    }
+
+    func rescan() {
+        scanAll()
+    }
+
+    // MARK: 单实例
+
+    func acquireLock() -> Bool {
+        let path = configRoot.appendingPathComponent("instance.lock").path
+        let fd = open(path, O_CREAT | O_RDWR, 0o644)
+        guard fd >= 0 else { return false }
+        if flock(fd, LOCK_EX | LOCK_NB) != 0 {
+            close(fd)
+            return false
+        }
+        lockFD = fd
+        return true
+    }
+
+    // MARK: 生命周期
+
+    func start(scan: Bool = true) {
+        let journal = readJournal()
+        for path in journal.registered {
+            _ = unregister(path: path)
+        }
+        registered.removeAll()
+        writeJournal()
+
+        for index in families.indices where families[index].active {
+            if let registrationError = register(family: families[index]) {
+                families[index].active = false
+                error = registrationError
+            }
+        }
+        writeJournal()
+        saveLibrary()
+        if scan {
+            scanAll()
+        }
+    }
+
+    func shutdown() {
+        for path in registered {
+            _ = unregister(path: path)
+        }
+        registered.removeAll()
+        writeJournal()
+        saveLibrary()
+        if settings.closePopoverUnloads {
+            // 关闭面板时由 UI 调 deactivateAll；退出时总归会卸载
+        }
+    }
+
+    // MARK: 开关
+
+    var activeCount: Int {
+        families.filter { $0.active }.count
+    }
+
+    var filtered: [FontFamily] {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        return families
+            .filter { family in
+                query.isEmpty ||
+                family.name.localizedCaseInsensitiveContains(query) ||
+                (family.localizedName?.localizedCaseInsensitiveContains(query) ?? false) ||
+                family.files.contains {
+                    $0.style.localizedCaseInsensitiveContains(query) ||
+                    $0.postScriptName.localizedCaseInsensitiveContains(query)
+                }
+            }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    func setActive(_ family: FontFamily, _ on: Bool) {
+        _ = setActiveInternal(family, on)
+        writeJournal()
+        saveLibrary()
+    }
+
+    /// 设置语义标签（去重、去空白、保持顺序）。
+    func setTags(_ familyName: String, _ tags: [String]) {
+        guard let index = families.firstIndex(where: { $0.name == familyName }) else { return }
+        var seen = Set<String>()
+        let cleaned = tags
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .filter { seen.insert($0).inserted }
+        families[index].tags = cleaned.isEmpty ? nil : cleaned
+        saveLibrary()
+    }
+
+    /// 设置面向 AI 的使用说明（人可编辑）。
+    func setUsageHint(_ familyName: String, _ hint: String?) {
+        guard let index = families.firstIndex(where: { $0.name == familyName }) else { return }
+        let trimmed = (hint ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        families[index].usageHint = trimmed.isEmpty ? nil : trimmed
+        saveLibrary()
+    }
+
+    func setActive(_ selected: [FontFamily], _ on: Bool) {
+        for family in selected {
+            _ = setActiveInternal(family, on)
+        }
+        writeJournal()
+        saveLibrary()
+    }
+
+    func deactivateAll() {
+        for index in families.indices where families[index].active {
+            unregister(family: families[index])
+            families[index].active = false
+        }
+        writeJournal()
+        saveLibrary()
+    }
+
+    private func setActiveInternal(_ family: FontFamily, _ on: Bool) -> Bool {
+        guard let index = families.firstIndex(where: { $0.name == family.name }) else { return false }
+
+        if on {
+            if let registrationError = register(family: families[index]) {
+                unregister(family: families[index])
+                error = registrationError
+                families[index].active = false
+                return false
+            }
+            families[index].active = true
+        } else {
+            unregister(family: families[index])
+            families[index].active = false
+        }
+        return true
+    }
+
+    private func register(family: FontFamily) -> FontDockError? {
+        guard !family.files.isEmpty else {
+            return .registerFailed(family: family.name, files: [])
+        }
+        var failed: [String] = []
+        for file in family.files where file.missing != true {
+            if register(path: file.path) {
+                registered.insert(file.path)
+            } else {
+                failed.append(file.path)
+            }
+        }
+        return failed.isEmpty ? nil : .registerFailed(family: family.name, files: failed)
+    }
+
+    private func unregister(family: FontFamily) {
+        for file in family.files {
+            _ = unregister(path: file.path)
+            registered.remove(file.path)
+        }
+    }
+
+    @discardableResult
+    private func register(path: String) -> Bool {
+        let url = URL(fileURLWithPath: path)
+        var error: Unmanaged<CFError>?
+        if CTFontManagerRegisterFontsForURL(url as CFURL, .session, &error) {
+            return true
+        }
+        return isAvailable(path)
+    }
+
+    @discardableResult
+    private func unregister(path: String) -> Bool {
+        let url = URL(fileURLWithPath: path)
+        var error: Unmanaged<CFError>?
+        _ = CTFontManagerUnregisterFontsForURL(url as CFURL, .session, &error)
+        return !isAvailable(path)
+    }
+
+    private func isAvailable(_ path: String) -> Bool {
+        let array = CTFontManagerCopyAvailableFontURLs() as NSArray
+        for item in array {
+            if let url = item as? NSURL, url.path == path {
+                return true
+            }
+        }
+        return false
+    }
+
+    // MARK: 导入 / 扫描
+
+    func importFonts(_ urls: [URL]) {
+        isWorking = true
+        workProgress = 0
+        workLabel = "解压 / 导入…"
+        let library = libraryRoot
+        let inputs = urls
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            let expanded = Self.expandSources(inputs)
+            let files = expanded.fonts
+            var parsed: [FontFile] = []
+            var failures = expanded.failures
+
+            guard !files.isEmpty else {
+                DispatchQueue.main.async {
+                    for directory in expanded.tempDirs {
+                        try? FileManager.default.removeItem(at: directory)
+                    }
+                    self.isWorking = false
+                    self.workProgress = 1
+                    self.workLabel = ""
+                    self.lastImport = ImportSummary(imported: 0, failures: failures)
+                    self.error = failures.first ?? self.error ?? .noImportableFonts
+                }
+                return
+            }
+
+            DispatchQueue.main.async {
+                self.workLabel = "解析 \(files.count) 个字体…"
+            }
+
+            for (index, url) in files.enumerated() {
+                if let file = FontFileParser.parse(fileURL: url, copyInto: library, sourceID: "managed") {
+                    parsed.append(file)
+                } else {
+                    failures.append(.unreadableFont(file: url.lastPathComponent))
+                }
+                DispatchQueue.main.async {
+                    self.workProgress = Double(index + 1) / Double(files.count)
+                }
+            }
+            DispatchQueue.main.async {
+                for directory in expanded.tempDirs {
+                    try? FileManager.default.removeItem(at: directory)
+                }
+                self.merge(parsed)
+                self.isWorking = false
+                self.workProgress = 1
+                self.workLabel = ""
+                self.lastImport = ImportSummary(imported: parsed.count, failures: failures)
+                if parsed.isEmpty {
+                    self.error = failures.first ?? .noImportableFonts
+                }
+            }
+        }
+    }
+
+    func scanAll() {
+        guard !isWorking else { return }
+        isWorking = true
+        workProgress = 0
+        workLabel = "扫描字体…"
+
+        let managed = libraryRoot
+        let mounted = settings.mountedPaths.map { URL(fileURLWithPath: $0, isDirectory: true) }
+        let sources: [(URL, String)] = [(managed, "managed")] + mounted.map { ($0, $0.path) }
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            var all: [URL] = []
+            var sourceOf: [String: String] = [:]
+            for (directory, sourceID) in sources {
+                for url in FontFileParser.enumerateFonts(in: directory) {
+                    let path = url.standardizedFileURL.path
+                    if sourceOf[path] == nil {
+                        all.append(url)
+                        sourceOf[path] = sourceID
+                    }
+                }
+            }
+
+            var parsed: [FontFile] = []
+            for (index, url) in all.enumerated() {
+                let sourceID = sourceOf[url.standardizedFileURL.path] ?? "managed"
+                if let file = FontFileParser.parse(fileURL: url, copyInto: nil, sourceID: sourceID) {
+                    parsed.append(file)
+                }
+                DispatchQueue.main.async {
+                    self.workProgress = all.isEmpty ? 1 : Double(index + 1) / Double(all.count)
+                }
+            }
+
+            DispatchQueue.main.async {
+                self.merge(parsed)
+                self.markMissing()
+                self.isWorking = false
+                self.workProgress = 1
+                self.workLabel = ""
+            }
+        }
+    }
+
+    private static func expandSources(_ urls: [URL]) -> (fonts: [URL], tempDirs: [URL], failures: [FontDockError]) {
+        var files: [URL] = []
+        var tempDirs: [URL] = []
+        var failures: [FontDockError] = []
+
+        for url in urls {
+            let ext = url.pathExtension.lowercased()
+            if ext == "zip" {
+                do {
+                    let directory = try unzip(url)
+                    tempDirs.append(directory)
+                    files.append(contentsOf: FontFileParser.enumerateFonts(in: directory))
+                } catch {
+                    failures.append(.archiveFailed(file: url.lastPathComponent, reason: error.localizedDescription))
+                }
+                continue
+            }
+
+            var isDirectory: ObjCBool = false
+            if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue {
+                files.append(contentsOf: FontFileParser.enumerateFonts(in: url))
+            } else {
+                if ["ttf", "otf", "ttc", "otc"].contains(url.pathExtension.lowercased()) {
+                    files.append(url)
+                }
+            }
+        }
+
+        let unique = Array(Set(files)).sorted { $0.path < $1.path }
+        return (unique, tempDirs, failures)
+    }
+
+    private static func unzip(_ url: URL) throws -> URL {
+        let destination = FileManager.default.temporaryDirectory
+            .appendingPathComponent("FontDockUnzip-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        process.arguments = ["-x", "-k", url.path, destination.path]
+        let errorPipe = Pipe()
+        process.standardError = errorPipe
+
+        do {
+            try process.run()
+        } catch {
+            try? FileManager.default.removeItem(at: destination)
+            throw NSError(domain: "FontDock", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: error.localizedDescription
+            ])
+        }
+
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else {
+            let data = errorPipe.fileHandleForReading.readDataToEndOfFile()
+            let message = String(data: data, encoding: .utf8) ?? "解压失败"
+            try? FileManager.default.removeItem(at: destination)
+            throw NSError(domain: "FontDock", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: message
+            ])
+        }
+        return destination
+    }
+
+    private func merge(_ files: [FontFile]) {
+        var changed = false
+        for file in files {
+            if let familyIndex = families.firstIndex(where: { $0.name == file.family }) {
+                if let fileIndex = families[familyIndex].files.firstIndex(where: {
+                    $0.path == file.path ||
+                    $0.postScriptName == file.postScriptName ||
+                    ($0.weight == file.weight && $0.style == file.style)
+                }) {
+                    families[familyIndex].files[fileIndex] = file
+                } else {
+                    families[familyIndex].files.append(file)
+                    if families[familyIndex].active {
+                        _ = register(path: file.path)
+                    }
+                }
+            } else {
+                families.append(FontFamily(name: file.family, files: [file], active: false))
+            }
+            changed = true
+        }
+
+        if changed {
+            families.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            writeJournal()
+            saveLibrary()
+        }
+    }
+
+    private func markMissing() {
+        for familyIndex in families.indices {
+            for fileIndex in families[familyIndex].files.indices {
+                let path = families[familyIndex].files[fileIndex].path
+                let exists = FileManager.default.fileExists(atPath: path)
+                families[familyIndex].files[fileIndex].missing = !exists
+                if !exists {
+                    _ = unregister(path: path)
+                    registered.remove(path)
+                }
+            }
+            if families[familyIndex].active && families[familyIndex].files.allSatisfy({ $0.missing == true }) {
+                families[familyIndex].active = false
+            }
+        }
+        writeJournal()
+        saveLibrary()
+    }
+
+    // MARK: 持久化
+
+    private static func loadSettings(from url: URL, defaultLibrary: String) -> Settings {
+        guard let data = try? Data(contentsOf: url),
+              let settings = try? JSONDecoder().decode(Settings.self, from: data) else {
+            return Settings(libraryPath: defaultLibrary)
+        }
+        return settings
+    }
+
+    private func saveSettings() {
+        guard let data = try? JSONEncoder().encode(settings) else { return }
+        try? data.write(to: settingsURL, options: .atomic)
+    }
+
+    private func loadLibrary() {
+        guard let data = try? Data(contentsOf: libraryURL) else { return }
+        do {
+            let library = try JSONDecoder().decode(LibraryData.self, from: data)
+            guard library.version <= config.currentDataVersion else {
+                error = .dataVersionTooNew(library.version)
+                canWriteLibrary = false
+                return
+            }
+            families = library.families
+        } catch {
+            self.error = .libraryCorrupted(error.localizedDescription)
+            canWriteLibrary = false
+        }
+    }
+
+    private func saveLibrary() {
+        guard canWriteLibrary else { return }
+        let library = LibraryData(version: config.currentDataVersion, families: families)
+        guard let data = try? JSONEncoder().encode(library) else { return }
+        try? data.write(to: libraryURL, options: .atomic)
+    }
+
+    private func readJournal() -> JournalData {
+        guard let data = try? Data(contentsOf: journalURL),
+              let journal = try? JSONDecoder().decode(JournalData.self, from: data) else {
+            return JournalData()
+        }
+        guard journal.version <= config.currentDataVersion else {
+            error = .dataVersionTooNew(journal.version)
+            return JournalData()
+        }
+        return journal
+    }
+
+    private func writeJournal() {
+        let journal = JournalData(version: config.currentDataVersion, registered: Array(registered).sorted())
+        guard let data = try? JSONEncoder().encode(journal) else { return }
+        try? data.write(to: journalURL, options: .atomic)
+    }
+}

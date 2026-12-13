@@ -1,0 +1,494 @@
+import SwiftUI
+import AppKit
+import CoreText
+import UniformTypeIdentifiers
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    var store: FontStore!
+    var statusItem: NSStatusItem!
+    var panel: PopoverPanel!
+    var chrome: PopoverChromeView!
+    var contentHosting: NSView!
+    var popoverHeight: CGFloat = 260
+    var localMonitor: Any?
+    var globalMonitor: Any?
+    var libraryWindow: NSWindow?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let arguments = CommandLine.arguments
+        if let index = arguments.firstIndex(of: "--data-root"),
+           index + 1 < arguments.count {
+            store = FontStore(root: URL(fileURLWithPath: arguments[index + 1]))
+        } else if let index = arguments.firstIndex(of: "--library"),
+           index + 1 < arguments.count {
+            store = FontStore(libraryOverride: URL(fileURLWithPath: arguments[index + 1]))
+        } else {
+            store = FontStore()
+        }
+
+        guard store.acquireLock() else {
+            let alert = NSAlert()
+            alert.messageText = L("FontDock 已在运行", "FontDock is already running")
+            alert.informativeText = L("菜单栏里已经有一个 FontDock 了。", "FontDock is already in the menu bar.")
+            alert.runModal()
+            NSApp.terminate(nil)
+            return
+        }
+
+        store.start()
+        buildMenu()
+
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let button = statusItem.button {
+            button.image = Self.statusIcon()
+            button.image?.isTemplate = true
+            button.toolTip = "FontDock"
+            button.target = self
+            button.action = #selector(statusItemClicked)
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
+
+        panel = PopoverPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 380, height: popoverHeight + 10),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isFloatingPanel = true
+        panel.level = .statusBar
+        panel.hasShadow = true
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hidesOnDeactivate = false
+        panel.animationBehavior = .utilityWindow
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+
+        chrome = PopoverChromeView(frame: NSRect(x: 0, y: 0, width: 380, height: popoverHeight + 10))
+        chrome.autoresizingMask = [.width, .height]
+        let hosting = NSHostingView(rootView: PopoverView(
+            store: store,
+            onOpenLibrary: { [weak self] in
+                self?.hidePanel()
+                self?.openLibraryWindow()
+            },
+            onSizeChange: { [weak self] height in
+                self?.setPanelHeight(height)
+            }
+        ))
+        hosting.translatesAutoresizingMaskIntoConstraints = false
+        chrome.addSubview(hosting)
+        NSLayoutConstraint.activate([
+            hosting.leadingAnchor.constraint(equalTo: chrome.leadingAnchor),
+            hosting.trailingAnchor.constraint(equalTo: chrome.trailingAnchor),
+            hosting.topAnchor.constraint(equalTo: chrome.topAnchor, constant: 10)
+        ])
+        contentHosting = hosting
+        panel.contentView = chrome
+
+        if CommandLine.arguments.contains("--show-popover") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                self.showPanel()
+            }
+        }
+        if CommandLine.arguments.contains("--show-library") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                self.openLibraryWindow()
+            }
+        }
+    }
+
+    @objc private func statusItemClicked() {
+        if NSApp.currentEvent?.type == .rightMouseUp {
+            showContextMenu()
+        } else {
+            togglePanel()
+        }
+    }
+
+    private func togglePanel() {
+        if panel.isVisible {
+            hidePanel()
+        } else {
+            showPanel()
+        }
+    }
+
+    private func showPanel() {
+        guard let screen = NSScreen.main else { return }
+        // 按 SwiftUI 内容的实际高度定窗口高度，避免字号放大后内容被裁
+        contentHosting.layoutSubtreeIfNeeded()
+        let fitting = contentHosting.fittingSize.height
+        if fitting > 120 {
+            let maxContent = screen.visibleFrame.height - 48
+            popoverHeight = min(fitting, maxContent)
+        }
+        let width: CGFloat = 380
+        let height = popoverHeight + 10
+        let anchor = panelAnchor()
+        let visible = screen.visibleFrame
+        var x = anchor.x - width / 2
+        x = min(max(x, visible.minX + 8), visible.maxX - width - 8)
+        // 顶部不高于菜单栏下沿，底部不低于屏幕可视区
+        let top = min(anchor.top, visible.maxY)
+        let y = max(top - height, visible.minY + 8)
+        panel.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
+        chrome.arrowX = anchor.x - x
+        chrome.needsDisplay = true
+        panel.orderFrontRegardless()
+        panel.makeKey()
+        installMonitors()
+    }
+
+    /// 浮窗锚点：优先跟随菜单栏图标；图标被系统隐藏或坐标异常时回退到屏幕右上角。
+    private func panelAnchor() -> (x: CGFloat, top: CGFloat) {
+        guard let screen = NSScreen.main else { return (0, 0) }
+        let visible = screen.visibleFrame
+        var anchorX = visible.maxX - 60
+        var anchorTop = visible.maxY
+        if let button = statusItem.button, let buttonWindow = button.window {
+            let rect = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
+            let midpoint = NSPoint(x: rect.midX, y: rect.midY)
+            if screen.frame.insetBy(dx: -40, dy: -40).contains(midpoint) {
+                anchorX = rect.midX
+                anchorTop = rect.minY
+            }
+        }
+        return (anchorX, anchorTop)
+    }
+
+    private func hidePanel() {
+        guard panel.isVisible else { return }
+        panel.orderOut(nil)
+        removeMonitors()
+        if store.settings.closePopoverUnloads {
+            store.deactivateAll()
+        }
+    }
+
+    private func setPanelHeight(_ contentHeight: CGFloat) {
+        guard panel.isVisible else {
+            popoverHeight = min(contentHeight, (NSScreen.main?.visibleFrame.height ?? 700) - 48)
+            return
+        }
+        // 内容变化后重新测量并定位，避免沿用旧的（可能已出屏的）frame
+        showPanel()
+    }
+
+    private func installMonitors() {
+        removeMonitors()
+        localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] event in
+            guard let self, self.panel.isVisible else { return event }
+            if event.type == .keyDown, event.keyCode == 53 {
+                self.hidePanel()
+                return nil
+            }
+            // 点菜单栏图标本身交给按钮 action 处理，避免关了又开
+            if event.window === self.statusItem.button?.window {
+                return event
+            }
+            let point = NSEvent.mouseLocation
+            if !self.panel.frame.contains(point) {
+                self.hidePanel()
+            }
+            return event
+        }
+        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            self?.hidePanel()
+        }
+    }
+
+    private func removeMonitors() {
+        if let localMonitor {
+            NSEvent.removeMonitor(localMonitor)
+            self.localMonitor = nil
+        }
+        if let globalMonitor {
+            NSEvent.removeMonitor(globalMonitor)
+            self.globalMonitor = nil
+        }
+    }
+
+    private func showContextMenu() {
+        guard let button = statusItem.button else { return }
+        let menu = NSMenu()
+
+        let importItem = NSMenuItem(title: L("导入字体…", "Import fonts…"), action: #selector(importFromMenu), keyEquivalent: "")
+        importItem.target = self
+        menu.addItem(importItem)
+        menu.addItem(NSMenuItem.separator())
+        menu.addItem(NSMenuItem(title: "Quit FontDock", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 4), in: button)
+    }
+
+    private func buildMenu() {
+        let mainMenu = NSMenu()
+        let appItem = NSMenuItem()
+        mainMenu.addItem(appItem)
+
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: L("关于 FontDock", "About FontDock"), action: nil, keyEquivalent: "")
+        appMenu.addItem(NSMenuItem.separator())
+
+        let importItem = NSMenuItem(title: L("导入字体…", "Import fonts…"), action: #selector(importFromMenu), keyEquivalent: "o")
+        importItem.target = self
+        appMenu.addItem(importItem)
+
+        let libraryItem = NSMenuItem(title: L("字体库", "Library"), action: #selector(openLibraryFromMenu), keyEquivalent: "l")
+        libraryItem.target = self
+        appMenu.addItem(libraryItem)
+
+        let panelItem = NSMenuItem(title: L("显示字体面板", "Show font panel"), action: #selector(showPanelFromMenu), keyEquivalent: "p")
+        panelItem.target = self
+        appMenu.addItem(panelItem)
+
+        appMenu.addItem(NSMenuItem.separator())
+        appMenu.addItem(withTitle: "Quit FontDock", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appItem.submenu = appMenu
+
+        NSApp.mainMenu = mainMenu
+    }
+
+    @objc private func importFromMenu() {
+        if let urls = FontPicker.pick() {
+            store.importFonts(urls)
+        }
+    }
+
+    @objc private func openLibraryFromMenu() {
+        openLibraryWindow()
+    }
+
+    @objc private func showPanelFromMenu() {
+        togglePanel()
+    }
+
+    func openLibraryWindow() {
+        if libraryWindow == nil {
+            let window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 1180, height: 700),
+                styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                backing: .buffered,
+                defer: false
+            )
+            window.title = L("字体库", "Library")
+            window.titleVisibility = .hidden
+            window.titlebarAppearsTransparent = true
+            window.isMovableByWindowBackground = true
+            window.backgroundColor = Theme.nsPaper
+            window.minSize = NSSize(width: 1180, height: 690)
+            let initialPage: MainPage
+            if CommandLine.arguments.contains("--show-settings") {
+                initialPage = .settings
+            } else if CommandLine.arguments.contains("--show-ai") {
+                initialPage = .ai
+            } else {
+                initialPage = .library
+            }
+            window.contentView = NSHostingView(rootView: MainShellView(store: store, initialPage: initialPage))
+            window.center()
+            libraryWindow = window
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        libraryWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        store?.shutdown()
+    }
+
+    private static func statusIcon() -> NSImage {
+        let size = NSSize(width: 18, height: 18)
+        let image = NSImage(size: size)
+        image.lockFocus()
+        let font = NSFont(name: "Georgia-Italic", size: 15) ?? NSFont.systemFont(ofSize: 15)
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: NSColor.black
+        ]
+        let string = NSAttributedString(string: "ƒ", attributes: attributes)
+        let textSize = string.size()
+        string.draw(at: NSPoint(
+            x: (size.width - textSize.width) / 2,
+            y: (size.height - textSize.height) / 2 + 1
+        ))
+        image.unlockFocus()
+        image.isTemplate = true
+        return image
+    }
+}
+
+// MARK: - 选择器
+
+enum FontPicker {
+    static func pick() -> [URL]? {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowedContentTypes = [.font, .zip]
+        return panel.runModal() == .OK ? panel.urls : nil
+    }
+
+    static func pickDirectory() -> URL? {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = false
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+}
+
+func userMessage(for error: FontDockError?) -> String {
+    guard let error else { return "" }
+    switch error {
+    case .noImportableFonts:
+        return L("没有找到可导入的字体文件（支持 ttf / otf / ttc / otc）。", "No importable font files found (ttf / otf / ttc / otc).")
+    case .copyFailed(let file, let reason):
+        return L("复制失败：\(file)\n\(reason)", "Copy failed: \(file)\n\(reason)")
+    case .unreadableFont(let file):
+        return L("无法解析字体：\(file)", "Cannot parse font: \(file)")
+    case .registerFailed(let family, let files):
+        return L("无法激活 \(family)：\n\(files.joined(separator: "\n"))", "Cannot activate \(family):\n\(files.joined(separator: "\n"))")
+    case .archiveFailed(let file, let reason):
+        return L("解压失败：\(file)\n\(reason)", "Unzip failed: \(file)\n\(reason)")
+    case .dataVersionTooNew(let version):
+        return L("数据版本 \(version) 高于当前 App 支持的版本，请升级 App。", "Data version \(version) is newer than this app supports. Please update.")
+    case .libraryCorrupted(let message):
+        return L("字体库文件损坏：\(message)", "Library file corrupted: \(message)")
+    case .noLibrary(let path):
+        return L("找不到字体库目录：\(path)", "Library folder not found: \(path)")
+    }
+}
+
+func isRegisteredOnSystem(_ path: String) -> Bool {
+    let array = CTFontManagerCopyAvailableFontURLs() as NSArray
+    return array.contains { ($0 as? NSURL)?.path == path }
+}
+
+func runSelfTest(fontPath: String) -> Bool {
+    let fm = FileManager.default
+    guard !fontPath.isEmpty, fm.fileExists(atPath: fontPath) else {
+        print("selftest: font not found: \(fontPath)")
+        return false
+    }
+
+    let temp = fm.temporaryDirectory.appendingPathComponent("FontDockSelfTest-\(UUID().uuidString)")
+    defer { try? fm.removeItem(at: temp) }
+
+    let store = FontStore(root: temp)
+    store.importFonts([URL(fileURLWithPath: fontPath)])
+    let deadline = Date().addingTimeInterval(20)
+    while store.isWorking && Date() < deadline {
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+    }
+    guard let summary = store.lastImport, summary.imported == 1, store.error == nil,
+          let family = store.families.first, let file = family.files.first else {
+        print("selftest: import failed")
+        return false
+    }
+    print("selftest: imported \(family.name) -> \(file.path)")
+    print("selftest: language \(file.primaryLanguage ?? "nil") / category \(file.category ?? "nil") / glyphs \(file.glyphCount ?? 0)")
+    print("selftest: license \(file.licenseKind ?? "nil") / \(file.copyright?.prefix(40) ?? "nil")")
+
+    store.setActive(family, true)
+    guard store.error == nil,
+          store.families.first(where: { $0.name == family.name })?.active == true,
+          isRegisteredOnSystem(file.path) else {
+        print("selftest: activation failed")
+        return false
+    }
+    print("selftest: active OK")
+
+    store.shutdown()
+    guard !isRegisteredOnSystem(file.path) else {
+        print("selftest: shutdown did not unregister")
+        return false
+    }
+    print("selftest: quit unload OK")
+
+    store.start(scan: false)
+    guard store.error == nil, isRegisteredOnSystem(file.path) else {
+        print("selftest: restart did not restore active set")
+        return false
+    }
+    print("selftest: restart restore OK")
+
+    store.shutdown()
+    guard !isRegisteredOnSystem(file.path) else {
+        print("selftest: final cleanup failed")
+        return false
+    }
+    print("selftest: OK")
+    return true
+}
+
+if CommandLine.arguments.contains("--mcp") {
+    exit(MCP.run(CommandLine.arguments))
+}
+
+if let cliIndex = CommandLine.arguments.firstIndex(of: "--cli") {
+    let cliArguments = Array(CommandLine.arguments[(cliIndex + 1)...])
+    exit(FontCLI.run(cliArguments))
+}
+
+if CommandLine.arguments.contains("--selftest") {
+    let path = CommandLine.arguments.last ?? ""
+    exit(runSelfTest(fontPath: path) ? 0 : 1)
+}
+
+if CommandLine.arguments.contains("--import") {
+    let paths = CommandLine.arguments.drop { $0 != "--import" }.dropFirst()
+    let urls = paths.map { URL(fileURLWithPath: $0) }
+    let arguments = CommandLine.arguments
+    let libraryURL: URL?
+    if let index = arguments.firstIndex(of: "--library"), index + 1 < arguments.count {
+        libraryURL = URL(fileURLWithPath: arguments[index + 1])
+    } else {
+        libraryURL = nil
+    }
+    let dataRoot: URL?
+    if let index = arguments.firstIndex(of: "--data-root"), index + 1 < arguments.count {
+        dataRoot = URL(fileURLWithPath: arguments[index + 1])
+    } else {
+        dataRoot = nil
+    }
+    let store: FontStore
+    if let dataRoot {
+        store = FontStore(root: dataRoot)
+    } else {
+        store = FontStore(libraryOverride: libraryURL)
+    }
+    store.importFonts(urls)
+    let deadline = Date().addingTimeInterval(120)
+    while store.isWorking && Date() < deadline {
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+    }
+    print("imported: \(store.lastImport?.imported ?? 0), total families: \(store.families.count)")
+    exit(0)
+}
+
+if CommandLine.arguments.contains("--group-test") {
+    let paths = CommandLine.arguments.drop { $0 != "--group-test" }.dropFirst()
+    let urls = paths.map { URL(fileURLWithPath: $0) }
+    let temp = FileManager.default.temporaryDirectory
+        .appendingPathComponent("FontDockGroupTest-\(UUID().uuidString)")
+    let store = FontStore(root: temp)
+    store.importFonts(urls)
+    let deadline = Date().addingTimeInterval(60)
+    while store.isWorking && Date() < deadline {
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+    }
+    print("families: \(store.families.count)")
+    for family in store.families {
+        print("\(family.name) | files \(family.files.count) | weights \(family.weights) | styles \(family.files.map(\.style))")
+    }
+    try? FileManager.default.removeItem(at: temp)
+    exit(0)
+}
+
+let application = NSApplication.shared
+let appDelegate = AppDelegate()
+application.delegate = appDelegate
+application.setActivationPolicy(.accessory)
+application.run()

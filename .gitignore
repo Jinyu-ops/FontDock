@@ -1,0 +1,9 @@
+.DS_Store
+app/build/
+app/FontDock.app/
+*.zip
+app/src/SkillText.generated.swift
+
+# macOS AppleDouble（U 盘/外置盘产生，会污染 grep/find）
+._*
+**/._*

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "fontdock": {
+      "command": "/Volumes/jilkyking/FontDock/app/FontDock.app/Contents/MacOS/FontDock",
+      "args": ["--mcp"]
+    }
+  }
+}

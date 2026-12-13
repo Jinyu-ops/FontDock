@@ -1,0 +1,82 @@
+---
+name: fontdock
+description: 使用本机 FontDock 字体库。当用户要用本地字体生成标题图/PPT/HTML，或让你选字体、查字重、查缺字、查许可时使用。先 list/recommend，不要猜家族名。
+---
+
+# FontDock AI Skill
+
+FontDock 是 macOS 上的本地字体库（菜单栏 App）。它把本机字体变成 AI 能查、能选、能用的结构化数据，并提供 CLI 与 MCP 两种入口。所有数据留在本机，不联网。
+
+## 先找到二进制
+
+按顺序试：
+
+```sh
+BIN="$(command -v fontdock || true)"
+```
+
+没有安装时，用 App 内的二进制。默认位置（按你的安装改）：
+
+```sh
+BIN="/Applications/FontDock.app/Contents/MacOS/FontDock"
+```
+
+仍找不到时，问用户 FontDock.app 在哪，不要猜。
+
+## 两种入口
+
+- **MCP**：客户端支持 MCP 时优先用。工具前缀 `fontdock_`，共 7 个。
+- **CLI**：没有 MCP 时用，全部命令都支持 `--json`。
+
+## MCP 工具
+
+| 工具 | 用途 | 关键参数 |
+|---|---|---|
+| `fontdock_list_fonts` | 列出本机字体家族 | `query` / `language` / `category` / `license` / `tag` / `active` |
+| `fontdock_resolve_font` | 取某个家族某个字重的文件路径 | `family` / `weight` / `style` |
+| `fontdock_render_text` | 用指定字体把文字渲染成 PNG/PDF | `family` / `text` / `weight` / `size` / `color` / `format` / `out` |
+| `fontdock_check_coverage` | 查这段文字缺哪些字、哪些字被替换 | `family` / `text` / `weight` |
+| `fontdock_get_license` | 查许可、版权、嵌入权限、置信度 | `family` |
+| `fontdock_recommend` | 按意图和文本语言推荐家族（启发式） | `intent` / `text` / `license` / `limit` |
+| `fontdock_get_status` | 库路径、家族数、激活数、App 是否在运行 | 无 |
+
+## CLI 常用命令
+
+```sh
+"$BIN" --cli list --json
+"$BIN" --cli list --tag "标题" --json
+"$BIN" --cli recommend --intent display --text "中秋礼盒" --limit 5 --json
+"$BIN" --cli path --family "Inter" --weight 700 --json
+"$BIN" --cli render --family "Inter" --weight 700 --text "中秋礼盒" \
+  --size 96 --out /tmp/title.png --format png --json
+"$BIN" --cli coverage --family "Inter" --text "中秋礼盒" --json
+"$BIN" --cli license --family "Inter" --json
+"$BIN" --cli tag --family "Inter" --json
+"$BIN" --cli hint --family "Inter" --json
+"$BIN" --cli status --json
+```
+
+## 拿数据时怎么读
+
+- `list_fonts` 的每一项带 `tags`（用户打的语义标签）、`usageHint`（一句话使用说明）、`license`、`licenseConfidence`。
+- `licenseConfidence`：`high` 来自字体 name 表；`medium` 由 license URL 或版权文本推断；`low` 无证据。**`low`/`unknown` 不要当"可商用"，也不要当"不可用"，如实告诉用户需要核对。**
+- `render_text` 返回 `missingGlyphs`（这个字体本身缺的字）和 `fallbackGlyphs`（画面上实际被系统替代字体接管的字）。**看到 `fallbackGlyphs` 非空，说明画面里那些字不是这个字体画的**，要告诉用户，别当成原生效果。
+- `coverage` 返回三组证据：`missingGlyphs`、`missingByGlyphID`（有映射无字形）、`fallbackGlyphs`。
+- `recommend` 的结果是启发式排序（`heuristic: true`），只作候选，最终要结合 `usageHint` 和实际渲染让用户确认。
+
+## 标准流程
+
+1. 需要选字体时：先 `recommend` 或 `list --tag`，拿到 2–5 个候选。
+2. 拿到候选后：`resolve_font` 取文件路径，或直接 `render_text` 渲染对比。
+3. 渲染前：`check_coverage` 查文字是否缺字、是否会被替换。
+4. 做交付物前：`get_license` 确认许可与嵌入权限。
+5. 生成 HTML/CSS/PDF 时直接用 `resolve_font` 给的路径（`@font-face`、Pillow、Playwright 都行）。
+6. 做 PPT 时：`render_text --format png` 出透明 PNG 最稳；`python-pptx` 不能嵌入字体，不要承诺"文件带字体"。
+
+## 边界
+
+- 不要猜家族名，先用 `list_fonts` / `list` 确认真实名字。
+- 导入、激活、打标签、改使用说明是写操作，MCP 不暴露；需要时用 CLI 并先向用户确认。
+- 渲染需要目标字体有对应字形；缺字时如实报告 `missingGlyphs` / `fallbackGlyphs`，不要假装完整。
+- 许可识别是启发式，不替代法律审查；商用前提醒用户核对。
+- 不联网：所有查询都在本机完成。

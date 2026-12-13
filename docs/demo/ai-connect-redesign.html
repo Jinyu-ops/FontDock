@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<title>FontDock · 接入 AI（改版 demo）</title>
+<style>
+  :root {
+    --paper: #1C1B19;
+    --paper2: #242220;
+    --ink: #EDE8DE;
+    --muted: #9A9286;
+    --hairline: rgba(255,255,255,0.14);
+    --accent: #E06A4E;
+    --accent-ink: #FFFFFF;
+    --desk1: #2a2724;
+    --desk2: #141312;
+    --shadow: 0 24px 70px rgba(0,0,0,0.55);
+  }
+  html[data-theme="light"] {
+    --paper: #F6F2E9;
+    --paper2: #EFEAE0;
+    --ink: #171512;
+    --muted: #8A8272;
+    --hairline: rgba(23,21,18,0.12);
+    --accent: #C9482C;
+    --accent-ink: #FFFFFF;
+    --desk1: #E8E2D6;
+    --desk2: #CFC7B8;
+    --shadow: 0 24px 70px rgba(80,70,55,0.25);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(1200px 800px at 30% 20%, var(--desk1), var(--desk2));
+    font-family: -apple-system, "SF Pro Text", "PingFang SC", system-ui, sans-serif;
+    color: var(--ink);
+    padding: 40px;
+  }
+  .panel {
+    width: 880px;
+    background: var(--paper);
+    border: 1px solid var(--hairline);
+    border-radius: 16px;
+    box-shadow: var(--shadow);
+    overflow: hidden;
+    position: relative;
+  }
+  .panel::before {
+    content: "";
+    position: absolute;
+    top: 0; left: 0; right: 0; height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.10), transparent);
+  }
+  .header { padding: 28px 32px 0; }
+  .header-row { display: flex; align-items: flex-start; justify-content: space-between; }
+  h1 {
+    font-family: Georgia, "Songti SC", serif;
+    font-weight: 400;
+    font-size: 34px;
+    letter-spacing: -0.5px;
+    line-height: 1.1;
+  }
+  .sub { margin-top: 6px; font-size: 13px; color: var(--muted); }
+  .header-actions { display: flex; align-items: center; gap: 14px; }
+  .theme-btn, .close-btn {
+    background: none; border: none; cursor: pointer;
+    color: var(--muted); font-size: 13px; font-family: inherit;
+  }
+  .theme-btn:hover, .close-btn:hover { color: var(--ink); }
+  .status {
+    display: flex; align-items: center; gap: 8px;
+    margin-top: 16px; font-size: 11.5px; color: var(--muted);
+    font-family: "SF Mono", Menlo, monospace;
+  }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+  .divider { height: 1px; background: var(--hairline); margin: 18px 0 0; }
+  .tabs {
+    display: flex; gap: 22px; padding: 14px 32px;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .tab {
+    background: none; border: none; cursor: pointer;
+    font-family: inherit; font-size: 13px; color: var(--muted);
+    padding: 0 0 10px; position: relative;
+  }
+  .tab.active { color: var(--ink); }
+  .tab.active::after {
+    content: ""; position: absolute; left: 0; right: 0; bottom: -1px;
+    height: 1px; background: var(--accent);
+  }
+  .body { padding: 24px 32px 28px; }
+  .step { display: flex; gap: 18px; padding: 14px 0; }
+  .step + .step { border-top: 1px solid var(--hairline); }
+  .step-num {
+    font-family: "SF Mono", Menlo, monospace;
+    font-size: 11px; color: var(--muted); padding-top: 3px; width: 22px; flex: none;
+  }
+  .step-main { flex: 1; }
+  .step-title { font-size: 14px; font-weight: 600; letter-spacing: 0.2px; }
+  .step-desc { margin-top: 4px; font-size: 12.5px; color: var(--muted); line-height: 1.55; }
+  .step-row { display: flex; align-items: center; gap: 14px; margin-top: 12px; }
+  .btn-primary {
+    background: var(--accent); color: var(--accent-ink);
+    border: none; border-radius: 8px; cursor: pointer;
+    padding: 9px 18px; font-size: 13px; font-weight: 500; font-family: inherit;
+    transition: transform .08s ease, opacity .15s ease;
+  }
+  .btn-primary:active { transform: scale(0.98); }
+  .toast { font-size: 12px; color: var(--accent); opacity: 0; transition: opacity .2s; }
+  .link-btn {
+    background: none; border: none; cursor: pointer; color: var(--accent);
+    font-size: 12.5px; font-family: inherit; padding: 0;
+  }
+  .link-btn:hover { text-decoration: underline; }
+  .toast.show { opacity: 1; }
+  .fold-btn {
+    background: none; border: none; cursor: pointer; color: var(--muted);
+    font-size: 12px; font-family: inherit; padding: 0; margin-top: 12px;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .fold-btn:hover { color: var(--ink); }
+  .arrow { display: inline-block; transition: transform .15s; font-size: 10px; }
+  .fold-btn.open .arrow { transform: rotate(90deg); }
+  .code {
+    display: none; margin-top: 12px; border-radius: 8px;
+    background: var(--paper2); border: 1px solid var(--hairline);
+    padding: 14px; font-family: "SF Mono", Menlo, monospace;
+    font-size: 11.5px; line-height: 1.6; white-space: pre; overflow-x: auto;
+    color: var(--ink);
+  }
+  .code.show { display: block; }
+  .section { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--hairline); }
+  .section-title { font-size: 13px; font-weight: 600; letter-spacing: 0.3px; }
+  .perm { display: flex; align-items: center; justify-content: space-between; padding: 12px 0 0; }
+  .perm-name { font-size: 13px; }
+  .perm-detail { margin-top: 3px; font-size: 11.5px; color: var(--muted); font-family: "SF Mono", Menlo, monospace; }
+  .perm-note { margin-top: 12px; font-size: 11.5px; color: var(--muted); }
+  .switch {
+    width: 38px; height: 22px; border-radius: 11px; background: var(--accent);
+    position: relative; flex: none; cursor: pointer; border: none;
+  }
+  .switch.off { background: transparent; border: 1px solid var(--hairline); }
+  .switch::after {
+    content: ""; position: absolute; top: 3px; left: 19px;
+    width: 16px; height: 16px; border-radius: 50%; background: #fff;
+  }
+  .switch.off::after { left: 3px; background: var(--muted); }
+  .activity { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--hairline); }
+  .activity-line { margin-top: 10px; font-size: 12px; color: var(--muted); }
+  .footnote {
+    padding: 0 32px 22px; font-size: 11px; color: var(--muted);
+    display: flex; justify-content: space-between;
+  }
+</style>
+</head>
+<body>
+<div class="panel">
+  <div class="header">
+    <div class="header-row">
+      <div>
+        <h1>接入 AI</h1>
+        <div class="sub">本地运行 · 无云 · 随时可撤回</div>
+      </div>
+      <div class="header-actions">
+        <button class="theme-btn" id="themeBtn" title="切换深浅色">☾</button>
+        <button class="close-btn">关闭</button>
+      </div>
+    </div>
+    <div class="status"><span class="dot"></span>MCP ready · 7 个工具 · 本地</div>
+  </div>
+  <div class="divider"></div>
+
+  <div class="tabs">
+    <button class="tab active">DSH</button>
+    <button class="tab">Claude</button>
+    <button class="tab">Cursor</button>
+    <button class="tab">CLI</button>
+  </div>
+
+  <div class="body">
+    <div class="step">
+      <div class="step-num">01</div>
+      <div class="step-main">
+        <div class="step-title">复制配置</div>
+        <div class="step-desc">把这段设置放进 DSH 的 MCP client 配置。</div>
+        <div class="step-row">
+          <button class="btn-primary" id="copyBtn">复制 DSH 配置</button>
+          <span class="toast" id="toast">已复制</span>
+        </div>
+        <button class="fold-btn" id="foldBtn"><span class="arrow">▸</span>查看配置原文</button>
+        <pre class="code" id="code">- insert:
+    - id: fontdock-mcp
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: fontdock
+        transport: stdio
+        command: /Volumes/jilkyking/FontDock/app/FontDock.app/Contents/MacOS/FontDock
+        args: ["--mcp"]
+        failOnStartupError: true</pre>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">02</div>
+      <div class="step-main">
+        <div class="step-title">粘贴</div>
+        <div class="step-desc">DSH 设置 → MCP，粘贴并保存。</div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">03</div>
+      <div class="step-main">
+        <div class="step-title">验证</div>
+        <div class="step-desc">新建一个会话，问它「本机有哪些字体」。能看到 7 个 fontdock 工具就通了。</div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">Skill</div>
+      <div class="step-desc">复制后粘给 AI，它就知道怎么用本机字体。</div>
+      <div class="step-row">
+        <button class="btn-primary" style="background:transparent;color:var(--accent);border:1px solid var(--accent);">复制 Skill</button>
+        <button class="link-btn">安装到 DSH 技能目录</button>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">AI 能做什么</div>
+      <div class="perm">
+        <div>
+          <div class="perm-name">读取字体库</div>
+          <div class="perm-detail">list · resolve · license · coverage</div>
+        </div>
+        <button class="switch" aria-label="读取字体库"></button>
+      </div>
+      <div class="perm">
+        <div>
+          <div class="perm-name">渲染文字</div>
+          <div class="perm-detail">render · PNG / PDF</div>
+        </div>
+        <button class="switch" aria-label="渲染文字"></button>
+      </div>
+      <div class="perm-note">关掉后，AI 调用会被直接拒绝；导入和激活不通过 MCP 暴露。</div>
+    </div>
+
+    <div class="activity">
+      <div class="section-title">最近调用</div>
+      <div class="activity-line">接入后，AI 每次调用会记录在这里。</div>
+    </div>
+  </div>
+
+  <div class="footnote">
+    <span>FontDock 0.1.0</span>
+    <span>所有数据留在本机</span>
+  </div>
+</div>
+
+<script>
+  const html = document.documentElement;
+  const themeBtn = document.getElementById('themeBtn');
+  themeBtn.addEventListener('click', () => {
+    const dark = html.getAttribute('data-theme') === 'dark';
+    html.setAttribute('data-theme', dark ? 'light' : 'dark');
+    themeBtn.textContent = dark ? '☀' : '☾';
+  });
+
+  const foldBtn = document.getElementById('foldBtn');
+  const code = document.getElementById('code');
+  foldBtn.addEventListener('click', () => {
+    const open = foldBtn.classList.toggle('open');
+    code.classList.toggle('show', open);
+  });
+
+  const copyBtn = document.getElementById('copyBtn');
+  const toast = document.getElementById('toast');
+  copyBtn.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(code.textContent);
+    } catch (e) {}
+    toast.classList.add('show');
+    setTimeout(() => toast.classList.remove('show'), 1600);
+  });
+</script>
+</body>
+</html>
