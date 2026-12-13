@@ -58,6 +58,8 @@ enum FontCLI {
             return status(store: store, flags: flags)
         case "render":
             return render(store: store, options: options, positional: positional, flags: flags)
+        case "preview":
+            return preview(store: store, options: options, positional: positional, flags: flags)
         case "coverage":
             return coverage(store: store, options: options, positional: positional, flags: flags)
         case "license":
@@ -384,6 +386,73 @@ enum FontCLI {
         }
     }
 
+    /// 缩略图：用固定样本渲染一个 family 的字形，给 AI / 人快速看「长什么样」。
+    /// 不给 --text 时用 "AaBbCc 0123"；中文样本要调用方自己传，
+    /// 免得系统 fallback 的中文混进缩略图，让人误判这个字体含中文。
+    private static func preview(
+        store: FontStore,
+        options: [String: String],
+        positional: [String],
+        flags: Set<String>
+    ) -> Int32 {
+        let json = flags.contains("json")
+        guard let name = options["family"] ?? positional.first else {
+            return fail("missing --family", json: json)
+        }
+        guard let family = resolveFamily(name, store: store) else {
+            return fail("family not found: \(name)", json: json)
+        }
+        let weight = options["weight"].flatMap(Int.init)
+        guard let file = selectedFile(family, weight: weight, style: options["style"]) else {
+            return fail("font file not found for requested weight/style", json: json)
+        }
+
+        let text = (options["text"].flatMap { $0.isEmpty ? nil : $0 }) ?? "AaBbCc 0123"
+        let size = CGFloat(Double(options["size"] ?? "") ?? 48)
+        let scale = CGFloat(Double(options["scale"] ?? "") ?? 2)
+        let padding = CGFloat(Double(options["padding"] ?? "") ?? 16)
+        let safeName = family.name
+            .replacingOccurrences(of: " ", with: "-")
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+        let output = URL(fileURLWithPath: options["out"] ?? "fontdock-preview-\(safeName).png")
+
+        do {
+            let result = try TextRenderer.render(
+                file: file,
+                text: text,
+                fontSize: size,
+                weight: weight,
+                scale: scale,
+                padding: padding,
+                colorHex: options["color"] ?? "#111111",
+                backgroundHex: options["background"] ?? "transparent",
+                format: "png",
+                output: output
+            )
+            if json {
+                printJSON([
+                    "ok": true,
+                    "path": result.path,
+                    "width": result.width,
+                    "height": result.height,
+                    "family": result.family,
+                    "weight": result.weight,
+                    "style": result.style,
+                    "variable": result.variable,
+                    "sampleText": text,
+                    "missingGlyphs": result.missingGlyphs,
+                    "fallbackGlyphs": result.fallbackGlyphs
+                ])
+            } else {
+                print(result.path)
+            }
+            return 0
+        } catch {
+            return fail(error.localizedDescription, json: json)
+        }
+    }
+
     private static func coverage(
         store: FontStore,
         options: [String: String],
@@ -630,6 +699,7 @@ enum FontCLI {
                 ["name": "skill", "description": "Print the built-in AI skill (markdown) so it can be saved or pasted.", "args": []],
                 ["name": "path", "description": "Resolve one font file by family and optional weight/style.", "args": ["--family", "--weight", "--style", "--json"]],
                 ["name": "render", "description": "Render text with a library font to PNG or PDF.", "args": ["--family", "--text", "--weight", "--style", "--size", "--scale", "--padding", "--color", "--background", "--format", "--out", "--json"]],
+                ["name": "preview", "description": "Render a small sample image of a family (default 'AaBbCc 0123') so the letterforms can be seen before choosing.", "args": ["--family", "--text", "--weight", "--style", "--size", "--scale", "--padding", "--color", "--background", "--out", "--json"]],
                 ["name": "coverage", "description": "Check which characters a font is missing for given text.", "args": ["--family", "--text", "--weight", "--json"]],
                 ["name": "license", "description": "Return license, copyright, embedding flags and confidence.", "args": ["--family", "--json"]],
                 ["name": "export", "description": "Copy font files to a directory.", "args": ["--family", "--weight", "--style", "--to", "--json"]],

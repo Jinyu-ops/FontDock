@@ -78,6 +78,9 @@ $BIN --cli path --family "Inter" --weight 700 --json
 $BIN --cli render --family "Inter" --weight 700 \
   --text "中秋礼盒" --size 96 --out /tmp/title.png --format png --json
 
+# 缩略图：先看字形再决定用不用（默认样本 "AaBbCc 0123"）
+$BIN --cli preview --family "Inter" --out /tmp/preview.png --json
+
 # 查缺字 / 查许可与嵌入权限
 $BIN --cli coverage --family "Inter" --text "中秋礼盒" --json
 $BIN --cli license --family "Inter" --json
@@ -165,6 +168,7 @@ DSH 的 MCP client 配置片段：
 - `fontdock_list_fonts`
 - `fontdock_resolve_font`
 - `fontdock_render_text`
+- `fontdock_preview_font`（给一个家族渲染小样，先看字形再选）
 - `fontdock_check_coverage`
 - `fontdock_get_license`
 - `fontdock_recommend`（intent / text / license / limit，启发式排序）

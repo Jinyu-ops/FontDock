@@ -25,7 +25,7 @@ BIN="/Applications/FontDock.app/Contents/MacOS/FontDock"
 
 ## 两种入口
 
-- **MCP**：客户端支持 MCP 时优先用。工具前缀 `fontdock_`，共 7 个。
+- **MCP**：客户端支持 MCP 时优先用。工具前缀 `fontdock_`，共 8 个。
 - **CLI**：没有 MCP 时用，全部命令都支持 `--json`。
 
 ## MCP 工具
@@ -35,6 +35,7 @@ BIN="/Applications/FontDock.app/Contents/MacOS/FontDock"
 | `fontdock_list_fonts` | 列出本机字体家族 | `query` / `language` / `category` / `license` / `tag` / `active` |
 | `fontdock_resolve_font` | 取某个家族某个字重的文件路径 | `family` / `weight` / `style` |
 | `fontdock_render_text` | 用指定字体把文字渲染成 PNG/PDF | `family` / `text` / `weight` / `size` / `color` / `format` / `out` |
+| `fontdock_preview_font` | 给一个家族渲染小样（默认 `AaBbCc 0123`），先看字形再选 | `family` / `text` / `weight` / `size` / `out` |
 | `fontdock_check_coverage` | 查这段文字缺哪些字、哪些字被替换 | `family` / `text` / `weight` |
 | `fontdock_get_license` | 查许可、版权、嵌入权限、置信度 | `family` |
 | `fontdock_recommend` | 按意图和文本语言推荐家族（启发式） | `intent` / `text` / `license` / `limit` |
@@ -49,6 +50,7 @@ BIN="/Applications/FontDock.app/Contents/MacOS/FontDock"
 "$BIN" --cli path --family "Inter" --weight 700 --json
 "$BIN" --cli render --family "Inter" --weight 700 --text "中秋礼盒" \
   --size 96 --out /tmp/title.png --format png --json
+"$BIN" --cli preview --family "Inter" --out /tmp/preview.png --json
 "$BIN" --cli coverage --family "Inter" --text "中秋礼盒" --json
 "$BIN" --cli license --family "Inter" --json
 "$BIN" --cli tag --family "Inter" --json

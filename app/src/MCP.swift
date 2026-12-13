@@ -155,7 +155,7 @@ enum MCP {
         guard store.settings.allowAIRead else {
             throw MCPError.message("AI read permission is disabled in FontDock")
         }
-        if name == "fontdock_render_text", !store.settings.allowAIRender {
+        if (name == "fontdock_render_text" || name == "fontdock_preview_font"), !store.settings.allowAIRender {
             throw MCPError.message("AI render permission is disabled in FontDock")
         }
 
@@ -166,6 +166,8 @@ enum MCP {
             return try resolveFont(arguments, context: context)
         case "fontdock_render_text":
             return try renderText(arguments, context: context)
+        case "fontdock_preview_font":
+            return try previewFont(arguments, context: context)
         case "fontdock_check_coverage":
             return try checkCoverage(arguments, context: context)
         case "fontdock_get_license":
@@ -330,6 +332,72 @@ enum MCP {
         ]
     }
 
+    /// 缩略图：给一个 family 渲染小样，让 AI 在选字体前先「看」一眼字形。
+    /// 默认样本是 "AaBbCc 0123"；中文样本要调用方自己传，避免 fallback 被误当成该字体的中文能力。
+    private static func previewFont(_ arguments: [String: Any], context: MCPContext) throws -> [String: Any] {
+        let store = context.current()
+        guard let name = string(arguments["family"]), !name.isEmpty else {
+            throw MCPError.message("missing family")
+        }
+        guard let family = resolveFamily(name, store: store) else {
+            throw MCPError.message("family not found: \(name)")
+        }
+        let requestedWeight = int(arguments["weight"])
+        guard let file = selectedFile(family, weight: requestedWeight, style: string(arguments["style"])) else {
+            throw MCPError.message("font file not found")
+        }
+
+        var text = string(arguments["text"]) ?? ""
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            text = "AaBbCc 0123"
+        }
+        let size = CGFloat(double(arguments["size"]) ?? 48)
+        let scale = CGFloat(double(arguments["scale"]) ?? 2)
+        let padding = CGFloat(double(arguments["padding"]) ?? 16)
+
+        let output: URL
+        if let out = string(arguments["out"]), !out.isEmpty {
+            output = URL(fileURLWithPath: (out as NSString).expandingTildeInPath)
+        } else {
+            let directory = FileManager.default
+                .urls(for: .cachesDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("FontDock/preview", isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let safeName = family.name
+                .replacingOccurrences(of: " ", with: "-")
+                .replacingOccurrences(of: "/", with: "-")
+                .replacingOccurrences(of: ":", with: "-")
+            output = directory.appendingPathComponent("\(safeName)-\(UUID().uuidString.prefix(8)).png")
+        }
+
+        let result = try TextRenderer.render(
+            file: file,
+            text: text,
+            fontSize: size,
+            weight: requestedWeight,
+            scale: scale,
+            padding: padding,
+            colorHex: "#111111",
+            backgroundHex: "transparent",
+            format: "png",
+            output: output
+        )
+
+        return [
+            "path": result.path,
+            "width": result.width,
+            "height": result.height,
+            "format": result.format,
+            "family": result.family,
+            "faceId": file.postScriptName,
+            "actualWeight": result.weight,
+            "variable": result.variable,
+            "sampleText": text,
+            "missingGlyphs": result.missingGlyphs,
+            "fallbackGlyphs": result.fallbackGlyphs
+        ]
+    }
+
     private static func checkCoverage(_ arguments: [String: Any], context: MCPContext) throws -> [String: Any] {
         let store = context.current()
         guard let name = string(arguments["family"]), !name.isEmpty else {
@@ -473,6 +541,20 @@ enum MCP {
                 ], required: ["family", "text"])
             ],
             [
+                "name": "fontdock_preview_font",
+                "description": "Render a small sample image of a family so its letterforms can be seen before choosing. Default sample is 'AaBbCc 0123'; pass text for a custom sample. Returns the image path plus any fallback glyphs.",
+                "inputSchema": objectSchema(properties: [
+                    "family": stringSchema("Family name from fontdock_list_fonts."),
+                    "text": stringSchema("Optional sample text. Defaults to 'AaBbCc 0123'."),
+                    "weight": ["type": "integer", "description": "Requested weight."],
+                    "style": stringSchema("Optional style match."),
+                    "size": ["type": "number", "description": "Font size in points. Default 48."],
+                    "scale": ["type": "number", "description": "PNG scale factor. Default 2."],
+                    "padding": ["type": "number", "description": "Padding in points. Default 16."],
+                    "out": stringSchema("Optional output path. Defaults to a cache file.")
+                ], required: ["family"])
+            ],
+            [
                 "name": "fontdock_check_coverage",
                 "description": "Check which characters a family is missing for a piece of text.",
                 "inputSchema": objectSchema(properties: [
@@ -531,6 +613,10 @@ enum MCP {
             let width = payload["width"] as? Int ?? 0
             let height = payload["height"] as? Int ?? 0
             return "\(payload["family"] as? String ?? "") \(payload["actualWeight"] as? Int ?? 400) · \(width)×\(height)"
+        case "fontdock_preview_font":
+            let width = payload["width"] as? Int ?? 0
+            let height = payload["height"] as? Int ?? 0
+            return "\(payload["family"] as? String ?? "") · preview \(width)×\(height)"
         case "fontdock_recommend":
             return "\(payload["count"] as? Int ?? 0) candidates"
         case "fontdock_check_coverage":
