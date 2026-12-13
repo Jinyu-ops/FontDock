@@ -41,3 +41,31 @@ final class PopoverChromeView: NSView {
         arrow.fill()
     }
 }
+
+/// 浮窗底部的拖拽把手：上下拖动改变内容高度。
+final class PopoverResizeHandle: NSView {
+    /// 每次拖动的高度增量（正数 = 变高）
+    var onDragDelta: ((CGFloat) -> Void)?
+
+    override func mouseDragged(with event: NSEvent) {
+        // deltaY 向上为正：鼠标向下拖 -> 窗口变高
+        onDragDelta?(event.deltaY)
+    }
+
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .resizeUpDown)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let width: CGFloat = 36
+        let height: CGFloat = 4
+        let rect = NSRect(
+            x: (bounds.width - width) / 2,
+            y: (bounds.height - height) / 2,
+            width: width,
+            height: height
+        )
+        NSColor.secondaryLabelColor.withAlphaComponent(0.35).setFill()
+        NSBezierPath(roundedRect: rect, xRadius: 2, yRadius: 2).fill()
+    }
+}

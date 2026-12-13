@@ -573,14 +573,15 @@ struct PopoverView: View {
     }
 
     private func updateSize() {
+        // 实测值（字号放大 1.35 后）：头尾约 200，每行约 95，最多 6 行
         let height: CGFloat
         if store.families.isEmpty {
-            height = 230
+            height = 316
         } else if visibleFamilies.isEmpty {
             height = 200
         } else {
             let rows = min(visibleFamilies.count, 6)
-            height = 58 + 36 + 32 + CGFloat(rows) * 74 + 42 + 2
+            height = 200 + CGFloat(rows) * 95
         }
         onSizeChange?(height)
     }

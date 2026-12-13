@@ -33,6 +33,8 @@ struct Settings: Codable {
     var allowAIRender: Bool
     var allowAIImport: Bool
     var allowAIActivate: Bool
+    /// 用户手工拖过的浮窗高度；nil 表示按内容自动取高。
+    var popoverHeight: CGFloat?
 
     init(
         libraryPath: String,
@@ -42,7 +44,8 @@ struct Settings: Codable {
         allowAIRead: Bool = true,
         allowAIRender: Bool = true,
         allowAIImport: Bool = false,
-        allowAIActivate: Bool = false
+        allowAIActivate: Bool = false,
+        popoverHeight: CGFloat? = nil
     ) {
         self.libraryPath = libraryPath
         self.mountedPaths = mountedPaths
@@ -52,11 +55,13 @@ struct Settings: Codable {
         self.allowAIRender = allowAIRender
         self.allowAIImport = allowAIImport
         self.allowAIActivate = allowAIActivate
+        self.popoverHeight = popoverHeight
     }
 
     private enum CodingKeys: String, CodingKey {
         case libraryPath, mountedPaths, closePopoverUnloads, sampleText
         case allowAIRead, allowAIRender, allowAIImport, allowAIActivate
+        case popoverHeight
     }
 
     init(from decoder: Decoder) throws {
@@ -69,6 +74,7 @@ struct Settings: Codable {
         allowAIRender = try container.decodeIfPresent(Bool.self, forKey: .allowAIRender) ?? true
         allowAIImport = try container.decodeIfPresent(Bool.self, forKey: .allowAIImport) ?? false
         allowAIActivate = try container.decodeIfPresent(Bool.self, forKey: .allowAIActivate) ?? false
+        popoverHeight = try container.decodeIfPresent(CGFloat.self, forKey: .popoverHeight)
     }
 }
 
@@ -1032,6 +1038,13 @@ final class FontStore: ObservableObject {
     private func saveSettings() {
         guard let data = try? JSONEncoder().encode(settings) else { return }
         try? data.write(to: settingsURL, options: .atomic)
+    }
+
+    /// 记住用户手工拖过的浮窗高度；传 nil 恢复「按内容自动」。
+    func setPopoverHeight(_ height: CGFloat?) {
+        guard settings.popoverHeight != height else { return }
+        settings.popoverHeight = height
+        saveSettings()
     }
 
     private func loadLibrary() {
