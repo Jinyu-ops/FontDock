@@ -17,7 +17,7 @@ enum FontScanner {
         let fm = FileManager.default
         let home = fm.homeDirectoryForCurrentUser
 
-        var roots: [(URL, Bool)] = [
+        let roots: [(URL, Bool)] = [
             (home.appendingPathComponent("Library/Fonts", isDirectory: true), false),
             (URL(fileURLWithPath: "/Library/Fonts", isDirectory: true), false),
             (URL(fileURLWithPath: "/System/Library/Fonts", isDirectory: true), true),

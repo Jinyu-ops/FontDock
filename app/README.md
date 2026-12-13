@@ -1,4 +1,4 @@
-# FontDock（P1 · 个人版）
+# FontDock 使用说明
 
 macOS 14+ 菜单栏字体管理器。点菜单栏 `ƒ` 图标打开弹层，日常搜索/开关/看预览；批量整理时打开「字体库」窗口。
 
@@ -30,7 +30,7 @@ open FontDock.app
 ./FontDock.app/Contents/MacOS/FontDock --selftest ../fonts/Bungee-Regular.ttf
 ```
 
-## P1 功能
+## 功能
 
 - **库位置可配置**：设置里选择字体库目录
 - **挂载目录**：添加已有字体文件夹，原地索引、不复制；可移除、重扫
@@ -143,7 +143,7 @@ Claude Desktop 配置示例（[mcp.json.example](mcp.json.example)）：
 {
   "mcpServers": {
     "fontdock": {
-      "command": "/Volumes/jilkyking/FontDock/app/FontDock.app/Contents/MacOS/FontDock",
+      "command": "<安装目录>/app/FontDock.app/Contents/MacOS/FontDock",
       "args": ["--mcp"]
     }
   }
@@ -159,7 +159,7 @@ DSH 的 MCP client 配置片段：
       config:
         serverName: fontdock
         transport: stdio
-        command: /Volumes/jilkyking/FontDock/app/FontDock.app/Contents/MacOS/FontDock
+        command: <安装目录>/app/FontDock.app/Contents/MacOS/FontDock
         args: ["--mcp"]
         failOnStartupError: true
 ```
