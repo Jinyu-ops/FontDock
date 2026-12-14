@@ -787,6 +787,27 @@ enum FontCLI {
         } ?? files.first
     }
 
+    /// 商用结论：allowed / denied / unknown。
+    /// 先查已知免费商用字体名单，再按字体文件里的许可文本判断。
+    private static func commercialUseLabel(_ family: FontFamily) -> String {
+        if let known = KnownLicenses.commercialUse(for: family.name) {
+            switch known {
+            case .allowed: return "allowed"
+            case .denied: return "denied"
+            case .unknown: return "unknown"
+            }
+        }
+        if let raw = family.representativeFile?.licenseKind,
+           let kind = LicenseKind(rawValue: raw) {
+            switch kind.commercialUse {
+            case .allowed: return "allowed"
+            case .denied: return "denied"
+            case .unknown: return "unknown"
+            }
+        }
+        return "unknown"
+    }
+
     private static func licenseLabel(_ file: FontFile?) -> String {
         guard let raw = file?.licenseKind, let kind = LicenseKind(rawValue: raw) else {
             return "Unknown"
@@ -806,6 +827,7 @@ enum FontCLI {
             "language": family.primaryLanguage,
             "category": representative?.category ?? "other",
             "license": licenseLabel(representative),
+            "commercialUse": commercialUseLabel(family),
             "copyright": representative?.copyright ?? "",
             "active": family.active,
             "weights": family.weights,
