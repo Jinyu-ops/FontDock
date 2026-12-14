@@ -6,6 +6,16 @@ mkdir -p build/modulecache build/tmp
 
 BUNDLE_ID="${BUNDLE_ID:-com.jinyu.fontdock}"
 
+# 版本号：优先环境变量（CI 从 git tag 传入，如 FONTDOCK_VERSION=v0.1.2），
+# 否则取最近的 git tag；都没有时回退 0.1.0。
+VERSION="${FONTDOCK_VERSION:-}"
+VERSION="${VERSION#v}"
+if [ -z "$VERSION" ]; then
+  VERSION="$(git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//' || true)"
+fi
+VERSION="${VERSION:-0.1.0}"
+BUILD_NUMBER="${FONTDOCK_BUILD:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}"
+
 # 把仓库根的 SKILL.md 内嵌成 Swift 常量：App 自带的 skill 与文档同源，改文档即改 App。
 python3 - "$PWD/../SKILL.md" "$PWD/src/SkillText.generated.swift" <<'PY'
 import base64
@@ -56,8 +66,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleName</key><string>FontDock</string>
   <key>CFBundleDisplayName</key><string>FontDock</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1.1</string>
-  <key>CFBundleVersion</key><string>2</string>
+  <key>CFBundleShortVersionString</key><string>${VERSION}</string>
+  <key>CFBundleVersion</key><string>${BUILD_NUMBER}</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
