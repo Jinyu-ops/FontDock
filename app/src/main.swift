@@ -80,6 +80,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                 self.showOnboarding()
             }
+        } else if !CommandLine.arguments.contains("--show-popover") {
+            // 双击 App 图标启动时，直接把主窗口带出来。
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                self.openLibraryWindow()
+            }
         }
 
         if CommandLine.arguments.contains("--show-popover") {
@@ -479,6 +484,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         NSApp.activate(ignoringOtherApps: true)
         libraryWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    /// 点击 Dock 图标（或从 Finder 再打开）时，把主窗口带出来。
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        openLibraryWindow()
+        return true
     }
 
     func applicationWillTerminate(_ notification: Notification) {
