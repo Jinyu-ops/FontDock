@@ -1,13 +1,24 @@
 # FontDock
 
+**A macOS menu-bar font library — the font layer your AI can use.**
+
+Let your AI see, understand, and use the fonts on your Mac.
+
+[![](https://img.shields.io/badge/macOS-14%2B-black)](https://github.com/Jinyu-ops/FontDock/releases) [![](https://img.shields.io/github/v/release/Jinyu-ops/FontDock)](https://github.com/Jinyu-ops/FontDock/releases) [![](https://img.shields.io/github/license/Jinyu-ops/FontDock)](LICENSE)
+
 [中文](README.md) ｜ English ｜ [日本語](README.ja.md) ｜ [한국어](README.ko.md) ｜ [繁體中文](README.zh-Hant.md)
-
-
-**Let your AI see, understand, and use the fonts on your Mac.**
 
 ![Rendered with a local font by AI](docs/screenshots/ai-render-en.png)
 
 *This image was rendered by an AI calling FontDock, using "Playfair Display" from your own font library — not a screenshot composite.*
+
+## Who it's for
+
+- **Designers / content creators**: dozens or hundreds of fonts on your Mac, and you want AI to use them directly
+- **Making images, posters, covers with AI**: you want the text rendered in a real font, not the system default
+- **Checking commercial licenses**: you need to know whether a font is licensed for commercial use before delivery
+
+Not for: people who only use system fonts, or people who mainly work on Windows (FontDock is macOS only).
 
 ## The problem
 
@@ -55,6 +66,8 @@ FontDock lives in your menu bar. Click the `ƒ` icon:
 - Activation is **temporary**: fonts work only while you are logged in and go away when you log out — nothing is written into the system font folder
 - Every font is labeled "Commercial use / No commercial use / Unknown"
 - Type a line of text and every font previews it live
+
+> **How is this different from Font Book?** Font Book manages **installation**; FontDock manages **temporary activation (nothing written into the system font folder) + AI queries + license checks**. They can be used side by side.
 
 ![Popover](docs/screenshots/popover-en.png)
 

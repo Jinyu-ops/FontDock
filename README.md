@@ -1,13 +1,24 @@
 # FontDock
 
+**macOS 菜单栏字体库，给 AI 用的字体能力层。**
+
+让 AI 看见、读懂、并直接用上你 Mac 上的字体。
+
+[![](https://img.shields.io/badge/macOS-14%2B-black)](https://github.com/Jinyu-ops/FontDock/releases) [![](https://img.shields.io/github/v/release/Jinyu-ops/FontDock)](https://github.com/Jinyu-ops/FontDock/releases) [![](https://img.shields.io/github/license/Jinyu-ops/FontDock)](LICENSE)
+
 中文 ｜ [English](README.en.md) ｜ [日本語](README.ja.md) ｜ [한국어](README.ko.md) ｜ [繁體中文](README.zh-Hant.md)
-
-
-**让你的 AI 看见、读懂、并直接用上本机字体。**
 
 ![AI 用本机字体渲染](docs/screenshots/ai-render.png)
 
 *这张图是 AI 调用 FontDock、用你库里的「得意黑（Smiley Sans）」渲染出来的——不是截图拼的。*
+
+## 适合谁
+
+- **设计师 / 内容创作者**：本机收藏了几十上百款字体，想让 AI 直接拿来出图
+- **用 AI 做图 / 海报 / 封面**：希望生成结果里的字是真实字体，不是系统默认
+- **要核对商用授权**：交付前需要确认某款字体能不能商用
+
+不适合：只用系统自带字体的人，或者主要用 Windows 的人（FontDock 只做 macOS）。
 
 ## 问题
 
@@ -55,6 +66,8 @@ FontDock 把这些变成 AI 能查询、能判断、能直接使用的能力。
 - 激活是**临时的**：只在当前登录期间可用，退出后自动恢复，不会往系统字体文件夹里写文件
 - 每款字体标出「可商用 / 不可商用 / 未知」
 - 输入一段文字，列表所有字体用它渲染，直接看效果
+
+> **和「字体簿 / Font Book」的区别**：字体簿管**安装**；FontDock 管**临时激活（不往系统字体目录写文件）+ 给 AI 查询 + 商用判断**。两者可以同时用，不冲突。
 
 ![浮窗](docs/screenshots/popover.png)
 
