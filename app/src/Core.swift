@@ -1279,13 +1279,21 @@ final class FontStore: ObservableObject {
                     families[familyIndex].styleConfidence = file.styleConfidence
                 }
             } else {
+                // 导入默认激活：只有体检没问题的字体才自动打开开关；
+                // 覆盖不足 / 别用 的字体留未激活，等人看一眼。
+                let healthy = file.missing != true && (file.quality?.tier ?? "ok") == "ok"
+                let newIndex = families.count
                 families.append(FontFamily(
                     name: file.family,
                     files: [file],
-                    active: false,
+                    active: healthy,
                     styles: file.styles,
                     styleConfidence: file.styleConfidence
                 ))
+                if healthy, let registrationError = register(family: families[newIndex]) {
+                    families[newIndex].active = false
+                    error = registrationError
+                }
             }
             changed = true
         }

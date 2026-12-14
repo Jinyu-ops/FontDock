@@ -37,6 +37,13 @@ struct ImportReportView: View {
             }
             .padding(.top, 22)
 
+            if okCount > 0 {
+                Text(L("检测通过的已自动激活。", "Fonts that passed are activated by default."))
+                    .font(Theme.ui(10))
+                    .foregroundStyle(Theme.muted)
+                    .padding(.top, 8)
+            }
+
             if !summary.issues.isEmpty {
                 Rectangle().fill(Theme.hairline).frame(height: 1).padding(.top, 20)
                 VStack(alignment: .leading, spacing: 16) {
@@ -55,7 +62,7 @@ struct ImportReportView: View {
             }
 
             if okCount > 0 && summary.issues.isEmpty && summary.failures.isEmpty {
-                Text(L("都可用，已经放进字体库。", "All ready, added to the library."))
+                Text(L("都可用，已经放进字体库并激活。", "All ready, added to the library and activated."))
                     .font(Theme.ui(12))
                     .foregroundStyle(Theme.muted)
                     .padding(.top, 16)

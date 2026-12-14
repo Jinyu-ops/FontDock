@@ -591,10 +591,7 @@ enum FontCLI {
             return fail("missing font paths or zip", json: json)
         }
 
-        let running = !NSRunningApplication
-            .runningApplications(withBundleIdentifier: "com.jinyu.fontdock")
-            .isEmpty
-        if running && !flags.contains("force") {
+        if AIGate.appIsRunning(dataRoot: store.dataRoot) && !flags.contains("force") {
             return fail("FontDock is running; close it or pass --force", json: json)
         }
 
