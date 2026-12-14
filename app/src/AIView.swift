@@ -601,7 +601,23 @@ struct AIPageView: View {
                     set: { store.setAllowAIRender($0) }
                 )
             )
-            Text(L("关掉后 AI 调用会被拒绝；导入和激活不通过 MCP 暴露。", "Turning these off rejects AI calls; import and activation are not exposed over MCP."))
+            permissionRow(
+                title: L("导入与修改字体库", "Import and edit library"),
+                detail: L("导入 · 标签 · 体检", "import · tags · audit"),
+                isOn: Binding(
+                    get: { store.settings.allowAIImport },
+                    set: { store.setAllowAIImport($0) }
+                )
+            )
+            permissionRow(
+                title: L("激活字体", "Activate fonts"),
+                detail: "activate · deactivate",
+                isOn: Binding(
+                    get: { store.settings.allowAIActivate },
+                    set: { store.setAllowAIActivate($0) }
+                )
+            )
+            Text(L("关掉后 AI 调用会被拒绝；用字体的命令还要求字体已激活、FontDock 正在运行。", "Turning these off rejects AI calls. Commands that use a font also require it to be active and FontDock to be running."))
                 .font(Theme.ui(9))
                 .foregroundStyle(Theme.muted)
                 .padding(.top, 4)

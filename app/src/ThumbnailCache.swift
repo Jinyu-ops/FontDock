@@ -1,0 +1,110 @@
+import Foundation
+import AppKit
+import CryptoKit
+import ImageIO
+
+/// 行预览位图缓存：内存 + 磁盘。
+///
+/// 磁盘放在字体库根目录的 `.fontdock-cache/rows/`（用户指定）；
+/// 库目录不可写时回退到 `~/Library/Caches/FontDock/rows/`。
+/// 缓存 key 含字体路径、face、文件修改时间、文字、字号、颜色、行尺寸——
+/// 任何一项变了就换 key，换字体文件不会显示旧图。
+final class ThumbnailCache {
+    static let shared = ThumbnailCache()
+
+    private let memory = NSCache<NSString, CGImage>()
+    private var rowsDirectory: URL?
+
+    private init() {
+        memory.countLimit = 500
+        memory.totalCostLimit = 64 * 1024 * 1024
+    }
+
+    /// 绑定当前字体库；App 启动、换库时调用。
+    func configure(libraryRoot: URL) {
+        let preferred = libraryRoot.appendingPathComponent(".fontdock-cache/rows", isDirectory: true)
+        if (try? FileManager.default.createDirectory(at: preferred, withIntermediateDirectories: true)) != nil {
+            rowsDirectory = preferred
+            return
+        }
+        let fallback = FileManager.default
+            .urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("FontDock/rows", isDirectory: true)
+        try? FileManager.default.createDirectory(at: fallback, withIntermediateDirectories: true)
+        rowsDirectory = fallback
+    }
+
+    var directory: URL? { rowsDirectory }
+
+    func key(
+        path: String,
+        faceIndex: Int,
+        text: String,
+        fontSize: CGFloat,
+        color: NSColor,
+        width: CGFloat,
+        height: CGFloat
+    ) -> String {
+        let srgb = color.usingColorSpace(.sRGB)
+        let colorPart = srgb.map {
+            String(format: "%.3f,%.3f,%.3f,%.3f",
+                   $0.redComponent, $0.greenComponent, $0.blueComponent, $0.alphaComponent)
+        } ?? "?"
+        // 字体文件被替换时（mtime 变），旧缓存自动失效。
+        let mtime = (try? FileManager.default
+            .attributesOfItem(atPath: path)[.modificationDate] as? Date)?
+            .timeIntervalSince1970 ?? 0
+        let seed = "\(path)#\(faceIndex)|\(Int(mtime))|\(text)|\(Int(fontSize))|\(colorPart)|\(Int(width))x\(Int(height))"
+        let hash = SHA256.hash(data: Data(seed.utf8)).map { String(format: "%02x", $0) }.joined()
+        return String(hash.prefix(32))
+    }
+
+    func image(for key: String) -> CGImage? {
+        if let cached = memory.object(forKey: key as NSString) { return cached }
+        guard let directory = rowsDirectory else { return nil }
+        let url = directory.appendingPathComponent(key + ".png")
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+        memory.setObject(image, forKey: key as NSString, cost: image.width * image.height * 4)
+        return image
+    }
+
+    func store(_ image: CGImage, for key: String) {
+        memory.setObject(image, forKey: key as NSString, cost: image.width * image.height * 4)
+        guard let directory = rowsDirectory else { return }
+        let url = directory.appendingPathComponent(key + ".png")
+        // 编码、写盘放后台：滚动时不能卡在 PNG 压缩上。
+        DispatchQueue.global(qos: .utility).async {
+            guard let destination = CGImageDestinationCreateWithURL(
+                url as CFURL, "public.png" as CFString, 1, nil
+            ) else { return }
+            CGImageDestinationAddImage(destination, image, nil)
+            CGImageDestinationFinalize(destination)
+        }
+    }
+
+    /// 磁盘缓存总字节数（同步遍历，设置页用）。
+    func diskSize() -> Int64 {
+        guard let directory = rowsDirectory,
+              let enumerator = FileManager.default.enumerator(
+                at: directory, includingPropertiesForKeys: [.fileSizeKey]
+              ) else { return 0 }
+        var total: Int64 = 0
+        for case let url as URL in enumerator {
+            if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize {
+                total += Int64(size)
+            }
+        }
+        return total
+    }
+
+    /// 清空磁盘与内存缓存。
+    func clear() {
+        memory.removeAllObjects()
+        guard let directory = rowsDirectory,
+              let items = try? FileManager.default.contentsOfDirectory(
+                at: directory, includingPropertiesForKeys: nil
+              ) else { return }
+        for item in items { try? FileManager.default.removeItem(at: item) }
+    }
+}

@@ -23,8 +23,16 @@ enum QuickFilter: String, CaseIterable, Identifiable {
 enum LanguageFilter: String, CaseIterable, Identifiable {
     case all
     case zh
+    case zhHant
     case mixed
     case latin
+    case ja
+    case ko
+    case cyrillic
+    case greek
+    case arabic
+    case thai
+    case vietnamese
     case other
 
     var id: String { rawValue }
@@ -32,19 +40,38 @@ enum LanguageFilter: String, CaseIterable, Identifiable {
         switch self {
         case .all: return L("全部", "All")
         case .zh: return L("中文", "Chinese")
+        case .zhHant: return L("繁体", "Traditional")
         case .mixed: return L("中西", "Mixed")
         case .latin: return L("西文", "Latin")
+        case .ja: return L("日文", "Japanese")
+        case .ko: return L("韩文", "Korean")
+        case .cyrillic: return L("西里尔", "Cyrillic")
+        case .greek: return L("希腊", "Greek")
+        case .arabic: return L("阿拉伯", "Arabic")
+        case .thai: return L("泰文", "Thai")
+        case .vietnamese: return L("越南语", "Vietnamese")
         case .other: return L("其他", "Other")
         }
     }
 
-    func matches(_ primary: String) -> Bool {
+    func matches(_ family: FontFamily) -> Bool {
+        guard let file = family.files.first else { return false }
+        let primary = family.primaryLanguage
+        let languages = file.languages ?? []
         switch self {
         case .all: return true
         case .zh: return primary == "zh"
+        case .zhHant: return languages.contains("zh-Hant")
         case .mixed: return primary == "mixed"
         case .latin: return primary == "latin"
-        case .other: return !["zh", "mixed", "latin"].contains(primary)
+        case .ja: return primary == "ja"
+        case .ko: return primary == "ko"
+        case .cyrillic: return primary == "cyrillic"
+        case .greek: return primary == "greek"
+        case .arabic: return primary == "arabic"
+        case .thai: return languages.contains("thai")
+        case .vietnamese: return languages.contains("vietnamese")
+        case .other: return !["zh", "mixed", "latin", "ja", "ko", "cyrillic", "greek", "arabic"].contains(primary)
         }
     }
 }
@@ -89,6 +116,10 @@ enum StatusFilter: String, CaseIterable, Identifiable {
     case active
     case inactive
     case missing
+    case warning
+    case untagged
+    case commercialAllowed
+    case commercialDenied
 
     var id: String { rawValue }
     var label: String {
@@ -97,6 +128,10 @@ enum StatusFilter: String, CaseIterable, Identifiable {
         case .active: return L("已激活", "Active")
         case .inactive: return L("未激活", "Inactive")
         case .missing: return L("缺失", "Missing")
+        case .warning: return L("体检异常", "Needs check")
+        case .untagged: return L("未标注", "Unlabeled")
+        case .commercialAllowed: return L("可商用", "Commercial")
+        case .commercialDenied: return L("不可商用", "No commercial")
         }
     }
 
@@ -106,6 +141,10 @@ enum StatusFilter: String, CaseIterable, Identifiable {
         case .active: return family.active
         case .inactive: return !family.active
         case .missing: return family.files.contains { $0.missing == true }
+        case .warning: return family.files.contains { ($0.quality?.tier ?? "ok") != "ok" }
+        case .untagged: return family.tagList.isEmpty && (family.usageHint?.isEmpty ?? true)
+        case .commercialAllowed: return commercialUse(for: family) == .allowed
+        case .commercialDenied: return commercialUse(for: family) == .denied
         }
     }
 }
@@ -118,7 +157,8 @@ private struct FilterOption<Value: Hashable>: Identifiable {
 
 // MARK: - 文案
 
-private func displayName(_ family: FontFamily) -> String {
+func displayName(_ family: FontFamily) -> String {
+    if let value = family.displayName, !value.isEmpty { return value }
     if ["zh", "mixed", "ja", "ko"].contains(family.primaryLanguage),
        let localized = family.localizedName,
        !localized.isEmpty {
@@ -127,7 +167,7 @@ private func displayName(_ family: FontFamily) -> String {
     return family.name
 }
 
-private func specimenSample(_ family: FontFamily) -> String {
+func specimenSample(_ family: FontFamily) -> String {
     switch family.primaryLanguage {
     case "zh", "mixed":
         return L("字体的样子 · 永字八法", "Type specimen")
@@ -153,7 +193,7 @@ private func sampleBinding(_ store: FontStore) -> Binding<String> {
     )
 }
 
-private func languageLabel(_ code: String) -> String {
+func languageLabel(_ code: String) -> String {
     switch code {
     case "zh": return L("中文", "Chinese")
     case "latin": return L("西文", "Latin")
@@ -167,7 +207,7 @@ private func languageLabel(_ code: String) -> String {
     }
 }
 
-private func categoryLabel(_ code: String?) -> String {
+func categoryLabel(_ code: String?) -> String {
     switch code {
     case "sans": return L("无衬线", "Sans")
     case "serif": return L("衬线", "Serif")
@@ -178,7 +218,7 @@ private func categoryLabel(_ code: String?) -> String {
     }
 }
 
-private func licenseLabel(_ kind: LicenseKind) -> String {
+func licenseLabel(_ kind: LicenseKind) -> String {
     switch kind.commercialUse {
     case .allowed: return L("可商用", "Commercial use")
     case .denied: return L("不可商用", "No commercial use")
@@ -186,14 +226,21 @@ private func licenseLabel(_ kind: LicenseKind) -> String {
     }
 }
 
-private func commercialUse(for family: FontFamily) -> CommercialUse {
+func commercialUse(for family: FontFamily) -> CommercialUse {
+    // 人纠正过就听人的：字体文件里的许可经常只写「All rights reserved」。
+    switch family.licenseOverride {
+    case "allowed": return .allowed
+    case "denied": return .denied
+    case "unknown": return .unknown
+    default: break
+    }
     if let known = KnownLicenses.commercialUse(for: family.name) {
         return known
     }
     return licenseInfo(for: family).kind.commercialUse
 }
 
-private func licenseText(for family: FontFamily) -> String {
+func licenseText(for family: FontFamily) -> String {
     switch commercialUse(for: family) {
     case .allowed: return L("可商用", "Commercial use")
     case .denied: return L("不可商用", "No commercial use")
@@ -250,7 +297,7 @@ private func licenseBadge(for family: FontFamily) -> some View {
     .overlay(Capsule().stroke(tint.opacity(0.3), lineWidth: 0.6))
 }
 
-private func licenseTint(_ use: CommercialUse) -> Color {
+func licenseTint(_ use: CommercialUse) -> Color {
     switch use {
     case .allowed: return Color.green.opacity(0.85)
     case .denied: return Color.red.opacity(0.85)
@@ -258,7 +305,7 @@ private func licenseTint(_ use: CommercialUse) -> Color {
     }
 }
 
-private func licenseInfo(for family: FontFamily) -> LicenseInfo {
+func licenseInfo(for family: FontFamily) -> LicenseInfo {
     guard let file = family.files.first else { return LicenseInfo() }
     if let raw = file.licenseKind, let kind = LicenseKind(rawValue: raw) {
         return LicenseInfo(kind: kind, name: file.licenseName, url: file.licenseURL, copyright: file.copyright)
@@ -266,7 +313,7 @@ private func licenseInfo(for family: FontFamily) -> LicenseInfo {
     return LicenseInspector.inspect(filePath: file.path)
 }
 
-private func sourceLabel(_ sourceID: String?) -> String {
+func sourceLabel(_ sourceID: String?) -> String {
     guard let sourceID else { return "—" }
     if sourceID == "managed" { return L("字体库", "Library") }
     return sourceID.replacingOccurrences(of: NSHomeDirectory(), with: "~")
@@ -275,7 +322,7 @@ private func sourceLabel(_ sourceID: String?) -> String {
 private func metaLine(_ family: FontFamily) -> String {
     var parts = [
         languageLabel(family.primaryLanguage),
-        categoryLabel(family.files.first?.category)
+        categoryLabel(family.effectiveCategory)
     ]
     if family.weights.count > 1 {
         parts.append(L("\(family.weights.count) 个字重", "\(family.weights.count) weights"))
@@ -314,7 +361,7 @@ private func qualityBadge(_ quality: FontQuality?) -> some View {
     }
 }
 
-private func qualityTint(_ tier: String) -> Color {
+func qualityTint(_ tier: String) -> Color {
     switch tier {
     case "bad": return Color.red.opacity(0.85)
     case "warn": return Color.orange.opacity(0.9)
@@ -322,7 +369,7 @@ private func qualityTint(_ tier: String) -> Color {
     }
 }
 
-private func qualityLabel(_ tier: String) -> String {
+func qualityLabel(_ tier: String) -> String {
     switch tier {
     case "bad": return L("别用", "Bad")
     case "warn": return L("注意", "Check")
@@ -519,7 +566,9 @@ struct PopoverView: View {
             Text(String(format: "%02d", index + 1))
                 .font(Theme.mono(8))
                 .foregroundStyle(Theme.muted.opacity(0.8))
-                .frame(width: 14, alignment: .leading)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(width: 26, alignment: .leading)
                 .padding(.top, 5)
 
             VStack(alignment: .leading, spacing: 4) {
@@ -659,12 +708,13 @@ struct SpecimenLibraryView: View {
     @ObservedObject var store: FontStore
     @Environment(\.colorScheme) private var colorScheme
 
-    @State private var language: LanguageFilter = .all
+    @State private var languages = Set<LanguageFilter>()
     @State private var category: CategoryFilter = .all
     @State private var status: StatusFilter = .all
+    @State private var styles = Set<String>()
     @State private var selection = Set<String>()
     @State private var anchor: String?
-    @State private var detailID: String?
+    @State private var detailTarget: FontFamily?
     @State private var selectedWeights: [String: Int] = [:]
     @State private var latestAIActivity: AIActivity?
 
@@ -684,6 +734,16 @@ struct SpecimenLibraryView: View {
         .id(colorScheme)
         .onAppear {
             refreshAIActivity()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .fontdockOpenDetail)) { note in
+            guard let name = note.object as? String,
+                  let family = store.families.first(where: { $0.name == name }) else { return }
+            detailTarget = family
+        }
+        .sheet(item: $detailTarget) { family in
+            FontDetailSheet(store: store, familyName: family.name) {
+                detailTarget = nil
+            }
         }
     }
 
@@ -736,20 +796,42 @@ struct SpecimenLibraryView: View {
     }
 
     private var filterBlock: some View {
-        VStack(spacing: 0) {
-            filterRow(
+        VStack(spacing: 2) {
+            chipLine(
                 L("语言", "Language"),
-                options: LanguageFilter.allCases.map { FilterOption(value: $0, label: $0.label) },
-                selected: language,
+                options: [.all, .zh, .zhHant, .mixed, .latin].map { FilterOption(value: $0, label: $0.label) },
+                selected: languages,
                 count: languageCount,
-                onSelect: { language = $0 }
+                onToggle: toggleLanguage
+            )
+            chipLine(
+                "",
+                options: [.ja, .ko, .cyrillic, .greek, .arabic, .thai, .vietnamese, .other]
+                    .map { FilterOption(value: $0, label: $0.label) },
+                selected: languages,
+                count: languageCount,
+                onToggle: toggleLanguage
             )
             filterRow(
-                L("类别", "Category"),
+                L("结构", "Structure"),
                 options: CategoryFilter.allCases.map { FilterOption(value: $0, label: $0.label) },
                 selected: category,
                 count: categoryCount,
                 onSelect: { category = $0 }
+            )
+            chipLine(
+                L("风格", "Style"),
+                options: FontStyleTag.automatic.map { FilterOption(value: $0, label: FontStyleTag.label($0)) },
+                selected: styles,
+                count: styleCount,
+                onToggle: toggleStyle
+            )
+            chipLine(
+                "",
+                options: FontStyleTag.manualOnly.map { FilterOption(value: $0, label: FontStyleTag.label($0)) },
+                selected: styles,
+                count: styleCount,
+                onToggle: toggleStyle
             )
             filterRow(
                 L("状态", "Status"),
@@ -763,11 +845,12 @@ struct SpecimenLibraryView: View {
                 HStack {
                     Spacer()
                     Button(L("重置筛选", "Reset filters")) {
-                        language = .all
+                        languages.removeAll()
+                        styles.removeAll()
                         category = .all
                         status = .all
                         selection.removeAll()
-                        detailID = nil
+                        detailTarget = nil
                     }
                     .buttonStyle(.plain)
                     .font(Theme.ui(9))
@@ -816,8 +899,46 @@ struct SpecimenLibraryView: View {
         .frame(height: 22)
     }
 
+    /// 多选筛选行：点击切换；空集合表示「全部」。
+    private func chipLine<Value: Hashable>(
+        _ title: String,
+        options: [FilterOption<Value>],
+        selected: Set<Value>,
+        count: @escaping (Value) -> Int,
+        onToggle: @escaping (Value) -> Void
+    ) -> some View {
+        HStack(spacing: 14) {
+            Text(title)
+                .font(Theme.ui(8.5, weight: .semibold))
+                .foregroundStyle(Theme.muted)
+                .frame(minWidth: 32, alignment: .leading)
+
+            ForEach(options) { option in
+                Button {
+                    onToggle(option.value)
+                } label: {
+                    let isOn = selected.contains(option.value)
+                    Text("\(option.label) \(count(option.value))")
+                        .font(Theme.ui(9, weight: isOn ? .medium : .regular))
+                        .foregroundStyle(isOn ? Theme.ink : Theme.muted)
+                        .overlay(alignment: .bottom) {
+                            Rectangle()
+                                .fill(isOn ? Theme.accent : Color.clear)
+                                .frame(height: 1)
+                                .offset(y: 2)
+                        }
+                }
+                .buttonStyle(.plain)
+            }
+
+            Spacer()
+        }
+        .padding(.horizontal, 28)
+        .frame(height: 22)
+    }
+
     private var isFiltering: Bool {
-        language != .all || category != .all || status != .all
+        !languages.isEmpty || category != .all || status != .all || !styles.isEmpty
     }
 
     private var previewBar: some View {
@@ -892,7 +1013,9 @@ struct SpecimenLibraryView: View {
                         Text(String(format: "%02d", index + 1))
                             .font(Theme.mono(9))
                             .foregroundStyle(Theme.muted.opacity(0.8))
-                            .frame(width: 20, alignment: .leading)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .frame(width: 34, alignment: .leading)
                             .padding(.top, 10)
 
                         VStack(alignment: .leading, spacing: 4) {
@@ -960,6 +1083,23 @@ struct SpecimenLibraryView: View {
                 .padding(.top, 9)
                 .help(L("复制给 AI", "Copy for AI"))
 
+                Menu {
+                    Button(L("在 Finder 中显示", "Reveal in Finder")) {
+                        reveal(family)
+                    }
+                    Button(L("删除字体…", "Delete font…")) {
+                        confirmDelete(family)
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Theme.muted)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .padding(.top, 9)
+                .help(L("更多", "More"))
+
                 SpecimenSwitch(isOn: Binding(
                     get: { family.active },
                     set: { store.setActive(family, $0) }
@@ -976,18 +1116,18 @@ struct SpecimenLibraryView: View {
                     .padding(.bottom, 8)
             }
 
-            if detailID == family.name {
-                detail(family)
-                    .padding(.leading, 66)
-                    .padding(.trailing, 28)
-                    .padding(.bottom, 14)
-            }
         }
         .background(rowBackground(family))
         .overlay(alignment: .bottom) {
             Rectangle().fill(Theme.hairline).frame(height: 1)
         }
-        .contextMenu { AIBriefMenu(family: family, weight: selectedWeights[family.name], onEditTags: { editTags(for: family, store: store) }, onEditHint: { editHint(for: family, store: store) }) }
+        .contextMenu {
+            AIBriefMenu(family: family, weight: selectedWeights[family.name], onEditTags: { editTags(for: family, store: store) }, onEditHint: { editHint(for: family, store: store) })
+            Divider()
+            Button(L("删除字体…", "Delete font…")) {
+                confirmDelete(family)
+            }
+        }
     }
 
     private func selectedFile(_ family: FontFamily) -> FontFile? {
@@ -1027,28 +1167,6 @@ struct SpecimenLibraryView: View {
         }
     }
 
-    private func detail(_ family: FontFamily) -> some View {
-        let info = licenseInfo(for: family)
-        return VStack(alignment: .leading, spacing: 4) {
-            Text(info.copyright ?? L("字体元数据里没有版权信息", "No copyright info in font metadata"))
-                .font(Theme.ui(8.5))
-                .foregroundStyle(Theme.muted)
-                .lineLimit(2)
-                .textSelection(.enabled)
-
-            HStack(spacing: 14) {
-                Text(L("来源：\(sourceLabel(family.files.first?.sourceID))", "Source: \(sourceLabel(family.files.first?.sourceID))"))
-                    .font(Theme.ui(8.5))
-                    .foregroundStyle(Theme.muted)
-                if let urlString = info.url, let url = URL(string: urlString) {
-                    Link(L("查看许可 ↗", "View license ↗"), destination: url)
-                        .font(Theme.ui(8.5))
-                        .foregroundStyle(Theme.accent)
-                }
-            }
-        }
-    }
-
     private var footer: some View {
         HStack(spacing: 14) {
             Button {
@@ -1071,6 +1189,25 @@ struct SpecimenLibraryView: View {
             Text(L("⌘O 导入字体", "⌘O Import fonts"))
                 .font(Theme.ui(8.5))
                 .foregroundStyle(Theme.muted)
+
+            if !selection.isEmpty {
+                Rectangle().fill(Theme.hairline).frame(width: 1, height: 12)
+                Text(L("已选 \(selection.count) 个", "\(selection.count) selected"))
+                    .font(Theme.ui(8.5))
+                    .foregroundStyle(Theme.muted)
+                Button(L("激活", "Activate")) { store.setActive(selectedFamilies, true) }
+                    .buttonStyle(.plain)
+                    .font(Theme.ui(8.5, weight: .medium))
+                    .foregroundStyle(Theme.accent)
+                Button(L("停用", "Deactivate")) { store.setActive(selectedFamilies, false) }
+                    .buttonStyle(.plain)
+                    .font(Theme.ui(8.5, weight: .medium))
+                    .foregroundStyle(Theme.accent)
+                Button(L("移除", "Remove")) { confirmRemoveSelection() }
+                    .buttonStyle(.plain)
+                    .font(Theme.ui(8.5, weight: .medium))
+                    .foregroundStyle(Color.red.opacity(0.75))
+            }
 
             Spacer()
             Text(L("\(visibleFamilies.count) 个可见", "\(visibleFamilies.count) visible"))
@@ -1098,12 +1235,71 @@ struct SpecimenLibraryView: View {
         return Color.clear
     }
 
+    private func reveal(_ family: FontFamily) {
+        guard let file = family.representativeFile else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: file.path)])
+    }
+
+    /// 单条删除：托管库的文件可以一起删（移到废纸篓，可恢复）；挂载目录只移除索引。
+    private func confirmDelete(_ family: FontFamily) {
+        let alert = NSAlert()
+        alert.messageText = L("删除「\(displayName(family))」？", "Delete “\(displayName(family))”?")
+        alert.alertStyle = .warning
+        let managed = family.files.first?.sourceID == "managed"
+        if managed {
+            alert.informativeText = L("文件会移到废纸篓，可以恢复。", "The file goes to Trash and can be recovered.")
+            alert.addButton(withTitle: L("删除字体和文件", "Delete font and file"))
+            alert.addButton(withTitle: L("仅从字体库移除", "Remove from library"))
+        } else {
+            alert.informativeText = L("挂载目录里的文件不会被删除。", "Files in mounted folders are never deleted.")
+            alert.addButton(withTitle: L("从字体库移除", "Remove from library"))
+        }
+        alert.addButton(withTitle: L("取消", "Cancel"))
+
+        let response = alert.runModal()
+        if managed {
+            if response == .alertFirstButtonReturn {
+                store.deleteFamily(family.name, removeFiles: true)
+            } else if response == .alertSecondButtonReturn {
+                store.deleteFamily(family.name, removeFiles: false)
+            }
+        } else if response == .alertFirstButtonReturn {
+            store.deleteFamily(family.name, removeFiles: false)
+        }
+    }
+
+    /// 批量：只移除索引，不动文件。
+    private func confirmRemoveSelection() {
+        let targets = selectedFamilies
+        guard !targets.isEmpty else { return }
+        let alert = NSAlert()
+        alert.messageText = L("从字体库移除选中的 \(targets.count) 个字体？",
+                              "Remove \(targets.count) selected fonts from the library?")
+        alert.informativeText = L("只移除索引，字体文件保留。", "Only the library index is removed; font files are kept.")
+        alert.addButton(withTitle: L("移除", "Remove"))
+        alert.addButton(withTitle: L("取消", "Cancel"))
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        for family in targets {
+            store.deleteFamily(family.name, removeFiles: false)
+        }
+        selection.removeAll()
+    }
+
     private var visibleFamilies: [FontFamily] {
         store.filtered.filter { family in
-            language.matches(family.primaryLanguage) &&
-            category.matches(family.files.first?.category) &&
-            status.matches(family)
+            languageMatches(family) &&
+            category.matches(family.effectiveCategory) &&
+            status.matches(family) &&
+            styleMatches(family)
         }
+    }
+
+    private func languageMatches(_ family: FontFamily) -> Bool {
+        languages.isEmpty || languages.contains { $0.matches(family) }
+    }
+
+    private func styleMatches(_ family: FontFamily) -> Bool {
+        styles.isEmpty || !styles.isDisjoint(with: family.effectiveStyles)
     }
 
     private var selectedFamilies: [FontFamily] {
@@ -1111,11 +1307,33 @@ struct SpecimenLibraryView: View {
     }
 
     private func languageCount(_ filter: LanguageFilter) -> Int {
-        store.families.filter { filter.matches($0.primaryLanguage) }.count
+        store.families.filter { filter.matches($0) }.count
+    }
+
+    private func styleCount(_ tag: String) -> Int {
+        store.families.filter { $0.effectiveStyles.contains(tag) }.count
+    }
+
+    private func toggleLanguage(_ value: LanguageFilter) {
+        if value == .all {
+            languages.removeAll()
+        } else if languages.contains(value) {
+            languages.remove(value)
+        } else {
+            languages.insert(value)
+        }
+    }
+
+    private func toggleStyle(_ value: String) {
+        if styles.contains(value) {
+            styles.remove(value)
+        } else {
+            styles.insert(value)
+        }
     }
 
     private func categoryCount(_ filter: CategoryFilter) -> Int {
-        store.families.filter { filter.matches($0.files.first?.category) }.count
+        store.families.filter { filter.matches($0.effectiveCategory) }.count
     }
 
     private func statusCount(_ filter: StatusFilter) -> Int {
@@ -1131,18 +1349,20 @@ struct SpecimenLibraryView: View {
            let end = visibleFamilies.firstIndex(where: { $0.name == family.name }) {
             let range = start <= end ? start...end : end...start
             selection = Set(visibleFamilies[range].map(\.name))
-        } else if flags.contains(.command) {
+            return
+        }
+        if flags.contains(.command) {
             if selection.contains(family.name) {
                 selection.remove(family.name)
             } else {
                 selection.insert(family.name)
             }
             anchor = family.name
-        } else {
-            selection = [family.name]
-            anchor = family.name
+            return
         }
-        detailID = family.name
+        selection = [family.name]
+        anchor = family.name
+        detailTarget = family
     }
 }
 
@@ -1151,6 +1371,7 @@ struct SpecimenLibraryView: View {
 struct SettingsPage: View {
     @ObservedObject var store: FontStore
     @Environment(\.colorScheme) private var colorScheme
+    @State private var cacheBytes: Int64 = 0
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
@@ -1168,6 +1389,14 @@ struct SettingsPage: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Spacer()
+                    Button(L("导入字体…", "Import fonts…")) {
+                        if let urls = FontPicker.pick() {
+                            store.importFonts(urls)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .font(Theme.ui(10, weight: .medium))
+                    .foregroundStyle(Theme.accent)
                     Button(L("更改…", "Change…")) {
                         if let url = FontPicker.pickDirectory() {
                             store.setLibraryPath(url)
@@ -1177,6 +1406,27 @@ struct SettingsPage: View {
                     .font(Theme.ui(10, weight: .medium))
                     .foregroundStyle(Theme.accent)
                 }
+
+                sectionLabel(L("缓存", "Cache"))
+                HStack(spacing: 12) {
+                    Text(cachePathDisplay)
+                        .font(Theme.mono(9))
+                        .foregroundStyle(Theme.muted)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer()
+                    Text(cacheSizeText)
+                        .font(Theme.mono(9))
+                        .foregroundStyle(Theme.muted)
+                    Button(L("清理", "Clear")) {
+                        ThumbnailCache.shared.clear()
+                        refreshCacheSize()
+                    }
+                    .buttonStyle(.plain)
+                    .font(Theme.ui(10, weight: .medium))
+                    .foregroundStyle(Theme.accent)
+                }
+                .onAppear { refreshCacheSize() }
 
                 sectionLabel(L("挂载目录", "Mounted folders"))
                 VStack(alignment: .leading, spacing: 6) {
@@ -1280,6 +1530,24 @@ struct SettingsPage: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .id(colorScheme)
+    }
+
+    private var cachePathDisplay: String {
+        (ThumbnailCache.shared.directory?.path ?? "—")
+            .replacingOccurrences(of: NSHomeDirectory(), with: "~")
+    }
+
+    private var cacheSizeText: String {
+        if cacheBytes == 0 { return L("空", "Empty") }
+        let mb = Double(cacheBytes) / 1024 / 1024
+        return mb >= 1 ? String(format: "%.1f MB", mb) : String(format: "%.0f KB", Double(cacheBytes) / 1024)
+    }
+
+    private func refreshCacheSize() {
+        DispatchQueue.global(qos: .utility).async {
+            let size = ThumbnailCache.shared.diskSize()
+            DispatchQueue.main.async { cacheBytes = size }
+        }
     }
 
     private func sectionLabel(_ text: String) -> some View {

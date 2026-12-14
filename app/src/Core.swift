@@ -104,6 +104,10 @@ struct ImportIssue {
     let tier: String        // warn / bad
     let summary: String
     let license: String     // 商用结论一句话
+    /// 常用字里缺的样本（最多 6 个），结果卡显示「缺 3 字：盒、鑫、茶」。
+    var missingSample: [String] = []
+    /// 一共缺多少个常用字。
+    var missingTotal: Int = 0
 }
 
 // MARK: - 模型
@@ -141,6 +145,10 @@ struct FontFile: Codable, Identifiable, Hashable {
     var missing: Bool? = nil
     /// 导入体检结论（文件健康 / 字符覆盖 / 字形数）；旧库缺省为 nil。
     var quality: FontQuality? = nil
+    /// 风格识别结果（geometric / rounded / condensed …）；旧库缺省为 nil。
+    var styles: [String]? = nil
+    /// 风格识别置信度（high / medium / low）。
+    var styleConfidence: String? = nil
 }
 
 struct FontFamily: Codable, Identifiable, Hashable {
@@ -152,8 +160,38 @@ struct FontFamily: Codable, Identifiable, Hashable {
     var tags: [String]? = nil
     /// 面向 AI 的使用说明（人可编辑）：适合什么、注意什么。
     var usageHint: String? = nil
+    /// 显示名：用户改得更顺口的名字；只影响界面与输出，不改字体文件里的家族名。
+    var displayName: String? = nil
+    /// 类别覆盖：字体文件判断错了人可改；筛选、CLI / MCP 输出优先用它。
+    var categoryOverride: String? = nil
+    /// 商用结论覆盖：allowed / denied / unknown；人纠正 AI 的启发式判断。
+    var licenseOverride: String? = nil
+    /// 许可备注：为什么这么判断、出处。
+    var licenseNote: String? = nil
+    /// 自动识别的风格标签。
+    var styles: [String]? = nil
+    /// 人工改过的风格标签；非 nil 时覆盖自动识别。
+    var styleOverride: [String]? = nil
+    /// 自动识别的置信度。
+    var styleConfidence: String? = nil
 
     var tagList: [String] { tags ?? [] }
+
+    /// 实际生效的风格：人改过优先，否则用自动识别。
+    var effectiveStyles: [String] {
+        styleOverride ?? styles ?? []
+    }
+
+    /// 界面上显示的名字：用户改过就用改过的。
+    var shownName: String {
+        guard let displayName, !displayName.isEmpty else { return name }
+        return displayName
+    }
+
+    /// 实际生效的类别：人改过优先。
+    var effectiveCategory: String? {
+        categoryOverride ?? files.first?.category
+    }
 
     var weights: [Int] {
         Array(Set(files.compactMap { $0.weight })).sorted()
@@ -279,6 +317,7 @@ enum FontFileParser {
         for index in 0..<faceCount {
             guard let metadata = metadata(at: finalPath, data: data, faceIndex: index) else { continue }
             let quality = FontAuditor.audit(path: finalPath, data: data, faceIndex: index)
+            let style = StyleDetector.detect(path: finalPath, faceIndex: index)
             out.append(FontFile(
                 path: finalPath,
                 family: metadata.family,
@@ -305,7 +344,9 @@ enum FontFileParser {
                 sourceID: sourceID,
                 sha256: hash,
                 missing: false,
-                quality: quality
+                quality: quality,
+                styles: style.tags.isEmpty ? nil : style.tags,
+                styleConfidence: style.confidence
             ))
         }
         return out
@@ -392,6 +433,8 @@ enum FontFileParser {
         let cyrillic = count(0x0400...0x04FF)
         let greek = count(0x0370...0x03FF)
         let arabic = count(0x0600...0x06FF)
+        let thai = count(0x0E00...0x0E7F)
+        let vietnamese = count(0x1EA0...0x1EF9)
 
         var languages: [String] = []
         if cjk >= 1_000 { languages.append("zh") }
@@ -401,6 +444,8 @@ enum FontFileParser {
         if cyrillic >= 50 { languages.append("cyrillic") }
         if greek >= 50 { languages.append("greek") }
         if arabic >= 50 { languages.append("arabic") }
+        if thai >= 20 { languages.append("thai") }
+        if vietnamese >= 5 { languages.append("vietnamese") }
 
         let primary: String
         // 日文字体（假名多）优先判 ja：否则会被 CJK 数量判成 zh/mixed。
@@ -512,6 +557,25 @@ final class FontStore: ObservableObject {
     @Published var workProgress: Double = 0
     @Published var workLabel = ""
 
+    /// 导入取消：主线程写、后台解析循环读。
+    private let cancelLock = NSLock()
+    private var cancelRequested = false
+
+    /// 用户点了「取消导入」：让后台循环在下一个文件前停下。
+    func cancelImport() {
+        guard isWorking else { return }
+        cancelLock.lock()
+        cancelRequested = true
+        cancelLock.unlock()
+        workLabel = "正在停止…"
+    }
+
+    private var isCancelled: Bool {
+        cancelLock.lock()
+        defer { cancelLock.unlock() }
+        return cancelRequested
+    }
+
     let config: AppConfig
 
     private let configRoot: URL
@@ -562,6 +626,7 @@ final class FontStore: ObservableObject {
             withIntermediateDirectories: true
         )
         loadLibrary()
+        ThumbnailCache.shared.configure(libraryRoot: libraryRoot)
     }
 
     // MARK: 路径与设置
@@ -623,6 +688,7 @@ final class FontStore: ObservableObject {
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         settings.libraryPath = path
         saveSettings()
+        ThumbnailCache.shared.configure(libraryRoot: libraryRoot)
         scanAll()
     }
 
@@ -784,6 +850,70 @@ final class FontStore: ObservableObject {
         saveLibrary()
     }
 
+    /// 设置显示名（人可改）；空字符串恢复字体文件里的原名。
+    func setDisplayName(_ familyName: String, _ value: String?) {
+        guard let index = families.firstIndex(where: { $0.name == familyName }) else { return }
+        let trimmed = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        families[index].displayName = trimmed.isEmpty ? nil : trimmed
+        saveLibrary()
+    }
+
+    /// 设置类别覆盖；传 nil 恢复按字体文件判断。
+    func setCategoryOverride(_ familyName: String, _ value: String?) {
+        guard let index = families.firstIndex(where: { $0.name == familyName }) else { return }
+        let trimmed = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        families[index].categoryOverride = trimmed.isEmpty ? nil : trimmed
+        saveLibrary()
+    }
+
+    /// 设置商用结论覆盖（allowed / denied / unknown）与备注。
+    func setLicenseOverride(_ familyName: String, _ value: String?, note: String?) {
+        guard let index = families.firstIndex(where: { $0.name == familyName }) else { return }
+        let kind = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        families[index].licenseOverride = kind.isEmpty ? nil : kind
+        let trimmedNote = (note ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        families[index].licenseNote = trimmedNote.isEmpty ? nil : trimmedNote
+        saveLibrary()
+    }
+
+    /// 设置风格标签（人可改）；传空数组恢复自动识别。
+    func setStyles(_ familyName: String, _ value: [String]?) {
+        guard let index = families.firstIndex(where: { $0.name == familyName }) else { return }
+        let cleaned = (value ?? [])
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && FontStyleTag.all.contains($0) }
+        var seen = Set<String>()
+        let unique = cleaned.filter { seen.insert($0).inserted }
+        families[index].styleOverride = unique.isEmpty ? nil : unique
+        saveLibrary()
+    }
+
+    /// 删除一个字体家族。removeFiles=true 时只把托管库里的文件移到废纸篓
+    /// （可恢复）；挂载目录 / 外部路径的文件永远不碰。
+    @discardableResult
+    func deleteFamily(_ familyName: String, removeFiles: Bool) -> Bool {
+        guard let index = families.firstIndex(where: { $0.name == familyName }) else { return false }
+        let family = families[index]
+        unregister(family: family)
+        families.remove(at: index)
+
+        if removeFiles {
+            let rootPath = libraryRoot.standardizedFileURL.path + "/"
+            var seen = Set<String>()
+            for file in family.files where file.missing != true {
+                // TTC 里多个 face 共用一个文件，只处理一次。
+                guard seen.insert(file.path).inserted else { continue }
+                let url = URL(fileURLWithPath: file.path).standardizedFileURL
+                guard url.path.hasPrefix(rootPath),
+                      FileManager.default.fileExists(atPath: url.path) else { continue }
+                try? FileManager.default.trashItem(at: url, resultingItemURL: nil)
+            }
+        }
+        writeJournal()
+        saveLibrary()
+        return true
+    }
+
     /// 重新审计全部字体文件，把体检结论写回索引。
     /// 用于：老库升级后补字段、字体文件被替换后刷新。
     @discardableResult
@@ -800,6 +930,15 @@ final class FontStore: ObservableObject {
                 } else {
                     failed += 1
                 }
+                let style = StyleDetector.detect(path: file.path, faceIndex: file.faceIndex ?? 0)
+                families[familyIndex].files[fileIndex].styles = style.tags.isEmpty ? nil : style.tags
+                families[familyIndex].files[fileIndex].styleConfidence = style.confidence
+            }
+        }
+        for familyIndex in families.indices {
+            if let rep = families[familyIndex].representativeFile {
+                families[familyIndex].styles = rep.styles
+                families[familyIndex].styleConfidence = rep.styleConfidence
             }
         }
         if checked > 0 { saveLibrary() }
@@ -910,6 +1049,9 @@ final class FontStore: ObservableObject {
     // MARK: 导入 / 扫描
 
     func importFonts(_ urls: [URL]) {
+        cancelLock.lock()
+        cancelRequested = false
+        cancelLock.unlock()
         isWorking = true
         workProgress = 0
         workLabel = "解压 / 导入…"
@@ -943,6 +1085,7 @@ final class FontStore: ObservableObject {
             }
 
             for (index, url) in files.enumerated() {
+                if self.isCancelled { break }
                 let faces = FontFileParser.parse(fileURL: url, copyInto: library, sourceID: "managed")
                 if faces.isEmpty {
                     failures.append(.unreadableFont(file: url.lastPathComponent))
@@ -951,6 +1094,7 @@ final class FontStore: ObservableObject {
                 }
                 DispatchQueue.main.async {
                     self.workProgress = Double(index + 1) / Double(files.count)
+                    self.workLabel = "解析 \(index + 1)/\(files.count) · \(url.lastPathComponent)"
                 }
             }
             DispatchQueue.main.async {
@@ -961,6 +1105,9 @@ final class FontStore: ObservableObject {
                 self.isWorking = false
                 self.workProgress = 1
                 self.workLabel = ""
+                self.cancelLock.lock()
+                self.cancelRequested = false
+                self.cancelLock.unlock()
                 let summary = Self.summarize(parsed, failures: failures)
                 self.lastImport = summary
                 self.pendingImportReport = summary
@@ -985,7 +1132,9 @@ final class FontStore: ObservableObject {
                 family: file.family,
                 tier: quality.tier,
                 summary: quality.summary,
-                license: licenseVerdict(file.licenseKind)
+                license: licenseVerdict(file.licenseKind),
+                missingSample: quality.missingSample ?? [],
+                missingTotal: quality.missingCount ?? (quality.missingSample?.count ?? 0)
             ))
         }
         return summary
@@ -1125,8 +1274,18 @@ final class FontStore: ObservableObject {
                         _ = register(path: file.path)
                     }
                 }
+                if families[familyIndex].styles == nil, let styles = file.styles {
+                    families[familyIndex].styles = styles
+                    families[familyIndex].styleConfidence = file.styleConfidence
+                }
             } else {
-                families.append(FontFamily(name: file.family, files: [file], active: false))
+                families.append(FontFamily(
+                    name: file.family,
+                    files: [file],
+                    active: false,
+                    styles: file.styles,
+                    styleConfidence: file.styleConfidence
+                ))
             }
             changed = true
         }

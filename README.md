@@ -122,6 +122,8 @@ app/          SwiftUI 源码、build.sh、CLI / MCP / 渲染器
 app/assets/   应用图标
 docs/         产品说明、ADR、开发记录、测试矩阵
 fonts/        测试用字体（各自许可，见 fonts/README.md）
+VERSION       版本号唯一来源（build.sh 优先读它，没有 .git 也能拿到正确版本）
+scripts/      版本号 bump 等脚本
 SKILL.md      给 DSH / AI 的 FontDock skill
 DETAILS.md    字体生态与实测台账
 ```

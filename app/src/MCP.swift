@@ -183,6 +183,13 @@ enum MCP {
 
     // MARK: - Tools
 
+    /// 用字体前检查：字体必须已激活，且 FontDock 正在运行。
+    /// 关掉字体开关后，AI 的 resolve / render / preview / coverage 全部失效。
+    private static func requireUsable(_ family: FontFamily, store: FontStore) throws {
+        if let message = AIGate.inactive(family) { throw MCPError.message(message) }
+        if let message = AIGate.appBlocked(store) { throw MCPError.message(message) }
+    }
+
     private static func listFonts(_ arguments: [String: Any], context: MCPContext) throws -> [String: Any] {
         let store = context.current()
         var families = store.families
@@ -197,11 +204,11 @@ enum MCP {
             families = families.filter { $0.primaryLanguage == language }
         }
         if let category = string(arguments["category"]) {
-            families = families.filter { ($0.files.first?.category ?? "") == category }
+            families = families.filter { ($0.effectiveCategory ?? "") == category }
         }
         if let license = string(arguments["license"]) {
             families = families.filter {
-                licenseLabel($0.representativeFile).caseInsensitiveCompare(license) == .orderedSame
+                commercialUseLabel($0).caseInsensitiveCompare(license) == .orderedSame
             }
         }
         if let tag = string(arguments["tag"]), !tag.isEmpty {
@@ -216,14 +223,19 @@ enum MCP {
             return [
                 "familyId": family.name,
                 "family": family.name,
+                "displayName": family.shownName,
                 "localizedName": family.localizedName ?? "",
                 "language": family.primaryLanguage,
-                "category": file?.category ?? "other",
+                "category": family.effectiveCategory ?? "other",
                 "license": licenseLabel(file),
+                "commercialUse": commercialUseLabel(family),
+                "licenseNote": family.licenseNote ?? "",
                 "licenseConfidence": file?.licenseConfidence ?? "low",
                 "weights": family.weights,
                 "tags": family.tagList,
                 "usageHint": family.usageHint ?? "",
+                "styles": family.effectiveStyles,
+                "styleConfidence": family.styleConfidence ?? "low",
                 "quality": qualityJSON(file?.quality),
                 "variable": family.files.contains { $0.isVariable == true },
                 "active": family.active
@@ -241,6 +253,7 @@ enum MCP {
         guard let family = resolveFamily(name, store: store) else {
             throw MCPError.message("family not found: \(name)")
         }
+        try requireUsable(family, store: store)
 
         let requestedWeight = int(arguments["weight"])
         let style = string(arguments["style"])
@@ -279,6 +292,7 @@ enum MCP {
         guard let family = resolveFamily(name, store: store) else {
             throw MCPError.message("family not found: \(name)")
         }
+        try requireUsable(family, store: store)
         guard let text = string(arguments["text"]), !text.isEmpty else {
             throw MCPError.message("missing text")
         }
@@ -343,6 +357,7 @@ enum MCP {
         guard let family = resolveFamily(name, store: store) else {
             throw MCPError.message("family not found: \(name)")
         }
+        try requireUsable(family, store: store)
         let requestedWeight = int(arguments["weight"])
         guard let file = selectedFile(family, weight: requestedWeight, style: string(arguments["style"])) else {
             throw MCPError.message("font file not found")
@@ -407,6 +422,7 @@ enum MCP {
         guard let family = resolveFamily(name, store: store) else {
             throw MCPError.message("family not found: \(name)")
         }
+        try requireUsable(family, store: store)
         guard let text = string(arguments["text"]), !text.isEmpty else {
             throw MCPError.message("missing text")
         }
@@ -466,9 +482,7 @@ enum MCP {
 
     private static func getStatus(context: MCPContext) throws -> [String: Any] {
         let store = context.current()
-        let running = !NSRunningApplication
-            .runningApplications(withBundleIdentifier: "com.jinyu.fontdock")
-            .isEmpty
+        let running = AIGate.appIsRunning(dataRoot: store.dataRoot)
         return [
             "libraryPath": store.libraryRoot.path,
             "families": store.families.count,
@@ -713,6 +727,32 @@ enum MCP {
         case .unknown: return "Unknown"
         default: return kind.label
         }
+    }
+
+    /// 商用结论：allowed / denied / unknown；人纠正过优先。
+    private static func commercialUseLabel(_ family: FontFamily) -> String {
+        switch family.licenseOverride {
+        case "allowed": return "allowed"
+        case "denied": return "denied"
+        case "unknown": return "unknown"
+        default: break
+        }
+        if let known = KnownLicenses.commercialUse(for: family.name) {
+            switch known {
+            case .allowed: return "allowed"
+            case .denied: return "denied"
+            case .unknown: return "unknown"
+            }
+        }
+        if let raw = family.representativeFile?.licenseKind,
+           let kind = LicenseKind(rawValue: raw) {
+            switch kind.commercialUse {
+            case .allowed: return "allowed"
+            case .denied: return "denied"
+            case .unknown: return "unknown"
+            }
+        }
+        return "unknown"
     }
 
     private static func embeddingDescription(_ value: Int?) -> String {

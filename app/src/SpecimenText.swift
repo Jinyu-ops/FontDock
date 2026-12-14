@@ -41,7 +41,46 @@ final class SpecimenLineView: NSView {
     override var isFlipped: Bool { false }
 
     override func draw(_ dirtyRect: NSRect) {
-        guard let context = NSGraphicsContext.current?.cgContext, !text.isEmpty else { return }
+        guard !text.isEmpty, bounds.width > 1, bounds.height > 1,
+              let context = NSGraphicsContext.current?.cgContext else { return }
+
+        let key = ThumbnailCache.shared.key(
+            path: filePath,
+            faceIndex: faceIndex,
+            text: text,
+            fontSize: fontSize,
+            color: color,
+            width: bounds.width,
+            height: bounds.height
+        )
+        if let cached = ThumbnailCache.shared.image(for: key) {
+            context.draw(cached, in: bounds)
+            return
+        }
+
+        // 首次绘制：离屏画一次并缓存；之后滚动直接贴图，不再栅格化。
+        let scale = window?.backingScaleFactor ?? 2
+        let pixelWidth = Int(bounds.width * scale)
+        let pixelHeight = Int(bounds.height * scale)
+        if pixelWidth > 0, pixelHeight > 0,
+           let offscreen = CGContext(
+               data: nil, width: pixelWidth, height: pixelHeight,
+               bitsPerComponent: 8, bytesPerRow: 0,
+               space: CGColorSpaceCreateDeviceRGB(),
+               bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+           ) {
+            offscreen.scaleBy(x: scale, y: scale)
+            drawLine(in: offscreen)
+            if let image = offscreen.makeImage() {
+                ThumbnailCache.shared.store(image, for: key)
+                context.draw(image, in: bounds)
+                return
+            }
+        }
+        drawLine(in: context)
+    }
+
+    private func drawLine(in context: CGContext) {
 
         let font: CTFont
         if let descriptor = fontDescriptor() {

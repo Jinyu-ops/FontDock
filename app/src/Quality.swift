@@ -13,6 +13,10 @@ struct FontQuality: Codable, Hashable {
     var tier: String       // ok / warn / bad
     var summary: String
     var checks: [QualityCheck]
+    /// 常用字里缺的字样本（最多 6 个），给人看「缺哪几个字」；旧库没有这个字段。
+    var missingSample: [String]? = nil
+    /// 常用字里一共缺多少个字（不止样本）。旧库没有这个字段。
+    var missingCount: Int? = nil
 }
 
 enum FontAuditor {
@@ -30,6 +34,8 @@ enum FontAuditor {
 
         var checks: [QualityCheck] = []
         var worst = "ok"
+        var missingSample: [String] = []
+        var missingCount: Int? = nil
         func add(_ id: String, _ level: String, _ summary: String) {
             checks.append(QualityCheck(id: id, level: level, summary: summary))
             if (levelOrder[level] ?? 0) > (levelOrder[worst] ?? 0) { worst = level }
@@ -62,10 +68,14 @@ enum FontAuditor {
             if pct1 >= 99 {
                 add("coverage", "ok", String(format: "常用字覆盖 %.1f%%，生僻字 %.0f%%", pct1, pct2))
             } else if pct1 >= 90 {
+                missingSample = missingChars(font, Gb2312.level1)
+                missingCount = Gb2312.level1.count - cjk
                 add("coverage", "warn",
                     String(format: "常用字覆盖 %.1f%%（缺 %d 字），生僻字 %.0f%%",
                            pct1, Gb2312.level1.count - cjk, pct2))
             } else {
+                missingSample = missingChars(font, Gb2312.level1)
+                missingCount = Gb2312.level1.count - cjk
                 add("coverage", "bad", String(format: "常用字只覆盖 %.1f%%，大段中文会掉字", pct1))
             }
         } else {
@@ -94,7 +104,29 @@ enum FontAuditor {
             tier = "ok"
             summary = isCJK ? "可用：中文覆盖完整" : "可用：西文字体"
         }
-        return FontQuality(tier: tier, summary: summary, checks: checks)
+        return FontQuality(tier: tier, summary: summary, checks: checks, missingSample: missingSample, missingCount: missingCount)
+    }
+
+    /// 找出常用字里缺的字（去重后取前 limit 个），给结果卡显示「缺 3 字：盒、鑫、茶」。
+    private static func missingChars(_ font: CTFont, _ text: String, limit: Int = 6) -> [String] {
+        let units = Array(text.utf16)
+        var out: [String] = []
+        var seen = Set<String>()
+        var i = 0
+        let chunk = 512
+        while i < units.count && out.count < limit {
+            let end = min(i + chunk, units.count)
+            let slice = Array(units[i..<end])
+            var glyphs = [CGGlyph](repeating: 0, count: slice.count)
+            _ = CTFontGetGlyphsForCharacters(font, slice, &glyphs, slice.count)
+            for (k, glyph) in glyphs.enumerated() where glyph == 0 && out.count < limit {
+                guard let scalar = UnicodeScalar(slice[k]) else { continue }
+                let ch = String(Character(scalar))
+                if seen.insert(ch).inserted { out.append(ch) }
+            }
+            i = end
+        }
+        return out
     }
 
     /// 批量查覆盖：按 UTF-16 拆块调 CoreText，比逐字符快一个量级。

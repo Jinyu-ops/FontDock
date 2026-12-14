@@ -7,6 +7,8 @@ extension Notification.Name {
     static let fontdockOpenSettingsPage = Notification.Name("FontDockOpenSettingsPage")
     /// 请求主窗口切到「字体库」页。
     static let fontdockOpenLibraryPage = Notification.Name("FontDockOpenLibraryPage")
+    /// 请求打开某个字体的详情弹窗（调试 / 自动化截图用）。
+    static let fontdockOpenDetail = Notification.Name("FontDockOpenDetail")
     /// 界面语言变了，需要重建视图。
     static let fontdockLanguageChanged = Notification.Name("FontDockLanguageChanged")
 }
@@ -26,6 +28,8 @@ struct MainShellView: View {
     @State private var page: MainPage
     /// 导入完成后的结果卡；nil 表示不显示。
     @State private var importReport: ImportSummary?
+    /// 上边栏「分享」卡片。
+    @State private var showShare = false
 
     init(store: FontStore, initialPage: MainPage = .library) {
         self.store = store
@@ -36,6 +40,9 @@ struct MainShellView: View {
         VStack(spacing: 0) {
             navBar
             Rectangle().fill(Theme.hairline).frame(height: 1)
+            if store.isWorking {
+                importBanner
+            }
 
             switch page {
             case .library:
@@ -62,19 +69,46 @@ struct MainShellView: View {
         }
         .id("\(colorScheme)-\(languageToken)")
         .onAppear { presentPendingReport() }
-        .onReceive(store.$pendingImportReport) { _ in
-            presentPendingReport()
+        // 用 isWorking 而不是 $pendingImportReport：导入结束的同一批状态更新里，
+        // body 重建会让 onReceive 的新订阅错过发布事件，结果卡会永远不弹。
+        .onChange(of: store.isWorking) { _, working in
+            if !working { presentPendingReport() }
         }
         .sheet(item: $importReport) { summary in
             ImportReportView(
                 summary: summary,
-                onOpenLibrary: {
+                onTryText: {
                     page = .library
                     importReport = nil
                 },
                 onClose: { importReport = nil }
             )
         }
+    }
+
+    /// 导入进度：不挂在某个页面上，窗口停在哪一页都能看见；从菜单栏触发时窗口会自动打开。
+    private var importBanner: some View {
+        HStack(spacing: 12) {
+            ProgressView(value: store.workProgress)
+                .progressViewStyle(.linear)
+                .frame(width: 150)
+            Text(store.workLabel.isEmpty ? L("正在导入…", "Importing…") : store.workLabel)
+                .font(Theme.ui(10))
+                .foregroundStyle(Theme.ink)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer()
+            Text("\(Int((store.workProgress * 100).rounded()))%")
+                .font(Theme.mono(9))
+                .foregroundStyle(Theme.muted)
+            Button(L("取消", "Cancel")) { store.cancelImport() }
+                .buttonStyle(.plain)
+                .font(Theme.ui(10))
+                .foregroundStyle(Theme.accent)
+        }
+        .padding(.horizontal, 28)
+        .padding(.vertical, 8)
+        .background(Theme.paper2)
     }
 
     /// 导入可能在窗口没开时发生：结果卡先存着，窗口出现时补展示。
@@ -90,9 +124,21 @@ struct MainShellView: View {
             navButton(.ai, L("接入 AI", "Connect AI"))
             navButton(.settings, L("设置", "Settings"))
             Spacer()
-            Text("FontDock \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev")")
+            Text("FontDock \(SharePopover.version)")
                 .font(Theme.mono(8))
                 .foregroundStyle(Theme.muted)
+            Button {
+                showShare.toggle()
+            } label: {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Theme.muted)
+            }
+            .buttonStyle(.plain)
+            .help(L("分享给朋友", "Share with a friend"))
+            .popover(isPresented: $showShare, arrowEdge: .bottom) {
+                SharePopover()
+            }
         }
         .padding(.horizontal, 28)
         .padding(.top, 14)

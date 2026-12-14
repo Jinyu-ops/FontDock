@@ -4,7 +4,7 @@ import SwiftUI
 /// 只展开「需要人看一眼」的字体；没问题的合并成一句，不占地方。
 struct ImportReportView: View {
     let summary: ImportSummary
-    let onOpenLibrary: () -> Void
+    let onTryText: () -> Void
     let onClose: () -> Void
 
     private var okCount: Int {
@@ -62,8 +62,8 @@ struct ImportReportView: View {
             }
 
             HStack(spacing: 10) {
-                Button(L("去字体库", "Open library")) {
-                    onOpenLibrary()
+                Button(L("试试我要用的字", "Try the text I need")) {
+                    onTryText()
                 }
                 .buttonStyle(.borderedProminent)
                 Button(L("知道了", "OK")) {
@@ -106,6 +106,14 @@ struct ImportReportView: View {
             Text(issue.family)
                 .font(Theme.ui(13, weight: .semibold))
                 .foregroundStyle(Theme.ink)
+            if !issue.missingSample.isEmpty {
+                let sample = issue.missingSample.joined(separator: "、")
+                let total = max(issue.missingTotal, issue.missingSample.count)
+                let suffix = total > issue.missingSample.count ? "…" : ""
+                Text(L("缺 \(total) 字：\(sample)\(suffix)", "Missing \(total): \(sample)\(suffix)"))
+                    .font(Theme.ui(11.5))
+                    .foregroundStyle(Color.red.opacity(0.85))
+            }
             Text(issue.summary)
                 .font(Theme.ui(11.5))
                 .foregroundStyle(Color.red.opacity(0.85))

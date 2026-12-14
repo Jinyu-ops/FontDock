@@ -27,6 +27,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let arguments = CommandLine.arguments
+        // 调试 / 自动化用：--detail <family> 启动后直接打开这个字体的详情弹窗。
+        var pendingDetail: String?
+        if let index = arguments.firstIndex(of: "--detail"),
+           index + 1 < arguments.count {
+            pendingDetail = arguments[index + 1]
+        }
         if let index = arguments.firstIndex(of: "--data-root"),
            index + 1 < arguments.count {
             store = FontStore(root: URL(fileURLWithPath: arguments[index + 1]))
@@ -68,6 +74,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         buildPanel()
+        if let pendingDetail {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                NotificationCenter.default.post(name: .fontdockOpenDetail, object: pendingDetail)
+            }
+        }
 
         // AI 活动指示：每秒检查 activity.jsonl 是否有新写入
         let timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
@@ -427,6 +438,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func importFromMenu() {
         if let urls = FontPicker.pick() {
+            // 导入进度挂在主窗口顶部：先把窗口叫出来，否则从菜单栏导入会全程静默。
+            openLibraryWindow()
             store.importFonts(urls)
         }
     }

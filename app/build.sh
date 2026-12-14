@@ -6,14 +6,21 @@ mkdir -p build/modulecache build/tmp
 
 BUNDLE_ID="${BUNDLE_ID:-com.jinyu.fontdock}"
 
-# 版本号：优先环境变量（CI 从 git tag 传入，如 FONTDOCK_VERSION=v0.1.2），
-# 否则取最近的 git tag；都没有时回退 0.1.0。
+# 版本号优先级：显式环境变量（CI 从 tag 传入）> 仓库 VERSION 文件 > 最近 git tag > 警告后回退。
+# VERSION 文件让「下载源码 ZIP（没有 .git）」的安装也能拿到正确版本，
+# 不再静默落回 0.1.0——那正是用户在公司装到旧版的原因。
 VERSION="${FONTDOCK_VERSION:-}"
 VERSION="${VERSION#v}"
+if [ -z "$VERSION" ] && [ -f "$PWD/../VERSION" ]; then
+  VERSION="$(tr -d ' \t\r\n' < "$PWD/../VERSION")"
+fi
 if [ -z "$VERSION" ]; then
   VERSION="$(git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//' || true)"
 fi
-VERSION="${VERSION:-0.1.0}"
+if [ -z "$VERSION" ]; then
+  echo "warning: 找不到 VERSION 文件或 git tag，版本号回退为 0.1.0（安装后会显示旧版本）" >&2
+  VERSION="0.1.0"
+fi
 BUILD_NUMBER="${FONTDOCK_BUILD:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}"
 
 # 把仓库根的 SKILL.md 内嵌成 Swift 常量：App 自带的 skill 与文档同源，改文档即改 App。

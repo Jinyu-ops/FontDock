@@ -12,6 +12,9 @@
 | [ADR 0003](adr/0003-distribution.md) | 分发：Developer ID + 公证，不上 MAS |
 | [ADR 0004](adr/0004-data-sources.md) | 数据源：fontsource 元数据 + google/fonts 全量字体 |
 | [ADR 0005](adr/0005-visual-direction.md) | 视觉：macOS 原生工具风 |
+| [ADR 0006](adr/0006-ai-gate-and-activation.md) | AI 门禁：激活是意图，不是进程状态 |
+| [ADR 0007](adr/0007-font-management.md) | 详情弹窗、删除、分享、版本号单一来源 |
+| [ADR 0008](adr/0008-style-and-cache.md) | 字体风格识别与行缩略图缓存 |
 | [wireframes.md](wireframes.md) | 菜单栏 + 主窗口线框与状态 |
 | [test-matrix.md](test-matrix.md) | App 可见性/冲突/崩溃测试矩阵 |
 | [../DETAILS.md](../DETAILS.md) | 30+ 条细节台账与已验证事实 |

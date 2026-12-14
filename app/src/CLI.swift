@@ -43,6 +43,11 @@ enum FontCLI {
             store = FontStore()
         }
 
+        // AI 门禁：权限、App 运行、字体激活。三条都过才执行。
+        if let blocked = gate(command: command, store: store, flags: flags) {
+            return blocked
+        }
+
         switch command {
         case "list":
             return list(store: store, options: options, flags: flags)
@@ -100,7 +105,7 @@ enum FontCLI {
             families = families.filter { $0.primaryLanguage == language }
         }
         if let category = options["category"] {
-            families = families.filter { ($0.files.first?.category ?? "") == category }
+            families = families.filter { ($0.effectiveCategory ?? "") == category }
         }
         if let tag = options["tag"] {
             families = families.filter { $0.tagList.contains(tag) }
@@ -134,6 +139,8 @@ enum FontCLI {
             fputs("family not found\n", stderr)
             return 2
         }
+
+        if let blocked = requireActive(family, flags: flags) { return blocked }
 
         let weight = options["weight"].flatMap(Int.init)
         let style = options["style"]
@@ -174,6 +181,7 @@ enum FontCLI {
             fputs("family not found\n", stderr)
             return 2
         }
+        if let blocked = requireActive(family, flags: flags) { return blocked }
         guard let destinationPath = options["to"] else {
             fputs("missing --to <directory>\n", stderr)
             return 1
@@ -298,9 +306,8 @@ enum FontCLI {
 
     private static func status(store: FontStore, flags: Set<String>) -> Int32 {
         let json = flags.contains("json")
-        let running = !NSRunningApplication
-            .runningApplications(withBundleIdentifier: "com.jinyu.fontdock")
-            .isEmpty
+        // 用实例锁判断 App 是否在运行：NSRunningApplication 会把 CLI 自己也算进去。
+        let running = AIGate.appIsRunning(dataRoot: store.dataRoot)
 
         let payload: [String: Any] = [
             "schemaVersion": 1,
@@ -336,6 +343,7 @@ enum FontCLI {
         guard let family = resolveFamily(name, store: store) else {
             return fail("family not found: \(name)", json: json)
         }
+        if let blocked = requireActive(family, flags: flags) { return blocked }
         guard let text = options["text"], !text.isEmpty else {
             return fail("missing --text", json: json)
         }
@@ -404,6 +412,7 @@ enum FontCLI {
         guard let family = resolveFamily(name, store: store) else {
             return fail("family not found: \(name)", json: json)
         }
+        if let blocked = requireActive(family, flags: flags) { return blocked }
         let weight = options["weight"].flatMap(Int.init)
         guard let file = selectedFile(family, weight: weight, style: options["style"]) else {
             return fail("font file not found for requested weight/style", json: json)
@@ -484,6 +493,7 @@ enum FontCLI {
         guard let family = resolveFamily(name, store: store) else {
             return fail("family not found: \(name)", json: json)
         }
+        if let blocked = requireActive(family, flags: flags) { return blocked }
         guard let text = options["text"], !text.isEmpty else {
             return fail("missing --text", json: json)
         }
@@ -754,11 +764,47 @@ enum FontCLI {
 
     private static func fail(_ message: String, json: Bool, code: Int32 = 2) -> Int32 {
         if json {
-            printJSON(["ok": false, "error": message])
+            printJSON(["ok": false, "error": message, "code": code])
         } else {
             fputs(message + "\n", stderr)
         }
         return code
+    }
+
+    /// 命令级门禁：先看权限和 App 状态；字体是否激活在解析出 family 后再查。
+    /// 退出码：3 = 字体未激活，4 = AI 权限关闭，5 = App 没在运行。
+    private static func gate(command: String, store: FontStore, flags: Set<String>) -> Int32? {
+        let json = flags.contains("json")
+        let readOnly = ["list", "path", "coverage", "license", "export", "recommend"]
+        let renders = ["render", "preview"]
+        let writes = ["import", "tag", "hint", "audit"]
+        let activations = ["activate", "deactivate"]
+        // 真正「用字体」的命令：必须 App 在运行，激活才有意义。
+        let usesFont = ["path", "coverage", "export", "render", "preview"]
+
+        var message: String?
+        if readOnly.contains(command) {
+            message = AIGate.readBlocked(store.settings)
+        } else if renders.contains(command) {
+            message = AIGate.readBlocked(store.settings) ?? AIGate.renderBlocked(store.settings)
+        } else if writes.contains(command) {
+            message = AIGate.importBlocked(store.settings)
+        } else if activations.contains(command) {
+            message = AIGate.activateBlocked(store.settings)
+        }
+        if let message {
+            return fail(message, json: json, code: 4)
+        }
+        if usesFont.contains(command), let message = AIGate.appBlocked(store) {
+            return fail(message, json: json, code: 5)
+        }
+        return nil
+    }
+
+    /// 解析出 family 后立刻检查激活状态；未激活直接拦下，不让 AI 绕过开关。
+    private static func requireActive(_ family: FontFamily, flags: Set<String>) -> Int32? {
+        guard let message = AIGate.inactive(family) else { return nil }
+        return fail(message, json: flags.contains("json"), code: 3)
     }
 
     // MARK: - Helpers
@@ -790,6 +836,13 @@ enum FontCLI {
     /// 商用结论：allowed / denied / unknown。
     /// 先查已知免费商用字体名单，再按字体文件里的许可文本判断。
     private static func commercialUseLabel(_ family: FontFamily) -> String {
+        // 人纠正过就听人的。
+        switch family.licenseOverride {
+        case "allowed": return "allowed"
+        case "denied": return "denied"
+        case "unknown": return "unknown"
+        default: break
+        }
         if let known = KnownLicenses.commercialUse(for: family.name) {
             switch known {
             case .allowed: return "allowed"
@@ -823,16 +876,20 @@ enum FontCLI {
         let representative = family.representativeFile
         return [
             "family": family.name,
+            "displayName": family.shownName,
             "localizedName": family.localizedName ?? "",
             "language": family.primaryLanguage,
-            "category": representative?.category ?? "other",
+            "category": family.effectiveCategory ?? "other",
             "license": licenseLabel(representative),
             "commercialUse": commercialUseLabel(family),
+            "licenseNote": family.licenseNote ?? "",
             "copyright": representative?.copyright ?? "",
             "active": family.active,
             "weights": family.weights,
             "tags": family.tagList,
             "usageHint": family.usageHint ?? "",
+            "styles": family.effectiveStyles,
+            "styleConfidence": family.styleConfidence ?? "low",
             "licenseConfidence": representative?.licenseConfidence ?? "low",
             "quality": qualityJSON(representative?.quality),
             "files": family.files
@@ -934,6 +991,9 @@ enum FontCLI {
 
         Global: --data-root DIR | --library DIR
         Binary: FontDock.app/Contents/MacOS/FontDock --cli <command> ...
+        Gate: 读取/渲染/写库/激活分别受「接入 AI」页的权限开关约束；
+              用字体的命令要求 FontDock 正在运行，且字体已激活。
+        Exit: 0 成功 · 2 参数/字体不存在 · 3 字体未激活 · 4 AI 权限关闭 · 5 FontDock 未运行
         """)
     }
 }
