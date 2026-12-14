@@ -401,6 +401,7 @@ struct PopoverView: View {
 
     @State private var selected: String?
     @State private var quickFilter: QuickFilter = .all
+    @State private var selectedWeights: [String: Int] = [:]
     @FocusState private var searchFocused: Bool
 
     var body: some View {
@@ -563,8 +564,16 @@ struct PopoverView: View {
         }
     }
 
+    private func selectedWeightFile(_ family: FontFamily) -> FontFile? {
+        if let weight = selectedWeights[family.name],
+           let file = family.files.first(where: { $0.weight == weight }) {
+            return file
+        }
+        return representativeFile(family)
+    }
+
     private func popoverRow(_ family: FontFamily, index: Int) -> some View {
-        let file = representativeFile(family)
+        let file = selectedWeightFile(family)
         return HStack(alignment: .top, spacing: 12) {
             Text(String(format: "%02d", index + 1))
                 .font(Theme.mono(8))
@@ -584,14 +593,24 @@ struct PopoverView: View {
                     color: Theme.nsInk
                 )
                 .frame(height: 24)
+                .allowsHitTesting(false)
 
                 if family.weights.count > 1 {
-                    HStack(spacing: 7) {
+                    HStack(spacing: 3) {
                         ForEach(Array(family.weights.prefix(6)), id: \.self) { weight in
-                            Text("\(weight)")
-                                .font(Theme.mono(7))
-                                .foregroundStyle(Theme.muted)
-                                .fixedSize()
+                            let on = (selectedWeights[family.name] ?? family.representativeFile?.weight) == weight
+                            Button {
+                                selectedWeights[family.name] = weight
+                            } label: {
+                                Text("\(weight)")
+                                    .font(Theme.mono(7.5))
+                                    .foregroundStyle(on ? Theme.accent : Theme.muted)
+                                    .padding(.horizontal, 4)
+                                    .padding(.vertical, 1.5)
+                                    .background(Capsule().fill(on ? Theme.accent.opacity(0.12) : Color.clear))
+                                    .contentShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
                         }
                         if family.weights.count > 6 {
                             Text("…")
@@ -621,6 +640,9 @@ struct PopoverView: View {
         .padding(.vertical, 11)
         .background(rowBackground(family))
         .contentShape(Rectangle())
+        .onTapGesture(count: 2) {
+            NotificationCenter.default.post(name: .fontdockOpenDetail, object: family.name)
+        }
         .onTapGesture { selected = family.name }
         .contextMenu { AIBriefMenu(family: family, onEditTags: { editTags(for: family, store: store) }, onEditHint: { editHint(for: family, store: store) }) }
     }
@@ -758,9 +780,9 @@ struct SpecimenLibraryView: View {
                 .foregroundStyle(Theme.muted)
             Spacer()
             Text(L("\(store.families.count) 款", "\(store.families.count) families"))
-                .font(Theme.ui(9))
+                .font(Theme.ui(10, weight: .medium))
                 .tracking(0.4)
-                .foregroundStyle(Theme.muted)
+                .foregroundStyle(Theme.ink.opacity(0.6))
         }
         .padding(.leading, 28)
         .padding(.trailing, 28)
@@ -799,7 +821,7 @@ struct SpecimenLibraryView: View {
     }
 
     private var filterBlock: some View {
-        VStack(spacing: 2) {
+        VStack(spacing: 6) {
             chipLine(
                 L("语言", "Language"),
                 options: [.all, .zh, .zhHant, .mixed, .latin].map { FilterOption(value: $0, label: $0.label) },
@@ -882,25 +904,18 @@ struct SpecimenLibraryView: View {
         count: @escaping (Value) -> Int,
         onSelect: @escaping (Value) -> Void
     ) -> some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 6) {
             Text(title)
                 .font(Theme.ui(8.5, weight: .semibold))
                 .foregroundStyle(Theme.muted)
-                .frame(minWidth: 32, alignment: .leading)
+                .frame(width: 32, alignment: .leading)
 
-            ForEach(options) { option in
+            // 零值选项不渲染（计数基于全量库，不会随筛选跳动）；当前选中项始终保留
+            ForEach(options.filter { count($0.value) > 0 || selected == $0.value }) { option in
                 Button {
                     onSelect(option.value)
                 } label: {
-                    Text("\(option.label) \(count(option.value))")
-                        .font(Theme.ui(9, weight: selected == option.value ? .medium : .regular))
-                        .foregroundStyle(selected == option.value ? Theme.ink : Theme.muted)
-                        .overlay(alignment: .bottom) {
-                            Rectangle()
-                                .fill(selected == option.value ? Theme.accent : Color.clear)
-                                .frame(height: 1)
-                                .offset(y: 2)
-                        }
+                    filterPill(option.label, count: count(option.value), isOn: selected == option.value)
                 }
                 .buttonStyle(.plain)
             }
@@ -908,7 +923,6 @@ struct SpecimenLibraryView: View {
             Spacer()
         }
         .padding(.horizontal, 28)
-        .frame(height: 22)
     }
 
     /// 多选筛选行：点击切换；空集合表示「全部」。
@@ -919,26 +933,17 @@ struct SpecimenLibraryView: View {
         count: @escaping (Value) -> Int,
         onToggle: @escaping (Value) -> Void
     ) -> some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 6) {
             Text(title)
                 .font(Theme.ui(8.5, weight: .semibold))
                 .foregroundStyle(Theme.muted)
-                .frame(minWidth: 32, alignment: .leading)
+                .frame(width: 32, alignment: .leading)
 
-            ForEach(options) { option in
+            ForEach(options.filter { count($0.value) > 0 || selected.contains($0.value) }) { option in
                 Button {
                     onToggle(option.value)
                 } label: {
-                    let isOn = selected.contains(option.value)
-                    Text("\(option.label) \(count(option.value))")
-                        .font(Theme.ui(9, weight: isOn ? .medium : .regular))
-                        .foregroundStyle(isOn ? Theme.ink : Theme.muted)
-                        .overlay(alignment: .bottom) {
-                            Rectangle()
-                                .fill(isOn ? Theme.accent : Color.clear)
-                                .frame(height: 1)
-                                .offset(y: 2)
-                        }
+                    filterPill(option.label, count: count(option.value), isOn: selected.contains(option.value))
                 }
                 .buttonStyle(.plain)
             }
@@ -946,7 +951,25 @@ struct SpecimenLibraryView: View {
             Spacer()
         }
         .padding(.horizontal, 28)
-        .frame(height: 22)
+    }
+
+    /// 筛选选项的统一形态：选中 = 浅色胶囊 + 主色文字；数字永远比标签轻。
+    private func filterPill(_ label: String, count: Int, isOn: Bool) -> some View {
+        HStack(spacing: 4) {
+            Text(label)
+                .font(Theme.ui(9.5, weight: isOn ? .medium : .regular))
+            Text("\(count)")
+                .font(Theme.mono(8))
+                .opacity(isOn ? 0.8 : 0.5)
+        }
+        .foregroundStyle(isOn ? Theme.accent : Theme.muted)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3.5)
+        .background(
+            Capsule()
+                .fill(isOn ? Theme.accent.opacity(0.12) : Color.clear)
+        )
+        .contentShape(Capsule())
     }
 
     private var isFiltering: Bool {
@@ -1019,7 +1042,12 @@ struct SpecimenLibraryView: View {
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 18) {
                 Button {
-                    handleTap(family)
+                    // 双击打开详情；单击只选中（用 AppKit 的 clickCount 判，比手势竞争稳）
+                    if NSApp.currentEvent?.clickCount == 2 {
+                        detailTarget = family
+                    } else {
+                        handleTap(family)
+                    }
                 } label: {
                     HStack(alignment: .top, spacing: 18) {
                         Text(String(format: "%02d", index + 1))
@@ -1041,6 +1069,7 @@ struct SpecimenLibraryView: View {
                                 color: Theme.nsInk
                             )
                             .frame(height: 38)
+                            .allowsHitTesting(false)
 
                             if !family.tagList.isEmpty {
                                 Text(family.tagList.joined(separator: " · "))
@@ -1152,23 +1181,23 @@ struct SpecimenLibraryView: View {
 
     private func weightStrip(_ family: FontFamily) -> some View {
         let selected = selectedWeights[family.name] ?? family.representativeFile?.weight ?? 400
-        return HStack(spacing: 14) {
+        return HStack(spacing: 4) {
             ForEach(family.weights, id: \.self) { weight in
                 Button {
                     selectedWeights[family.name] = weight
                 } label: {
                     Text("\(weight)")
-                        .font(Theme.mono(8))
+                        .font(Theme.mono(8.5))
                         .foregroundStyle(selected == weight ? Theme.accent : Theme.muted)
-                        .overlay(alignment: .bottom) {
-                            Rectangle()
-                                .fill(selected == weight ? Theme.accent : Color.clear)
-                                .frame(height: 1)
-                                .offset(y: 2)
-                        }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2.5)
+                        .background(
+                            Capsule().fill(selected == weight ? Theme.accent.opacity(0.12) : Color.clear)
+                        )
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .help(family.files.first(where: { $0.weight == weight })?.style ?? "")
+                .help(family.files.first(where: { $0.weight == weight })?.style ?? L("切换预览字重", "Preview this weight"))
             }
             if family.files.contains(where: { $0.isVariable == true }) {
                 Text(L("可变", "Variable"))
@@ -1205,26 +1234,33 @@ struct SpecimenLibraryView: View {
             if !selection.isEmpty {
                 Rectangle().fill(Theme.hairline).frame(width: 1, height: 12)
                 Text(L("已选 \(selection.count) 个", "\(selection.count) selected"))
-                    .font(Theme.ui(8.5))
-                    .foregroundStyle(Theme.muted)
-                Button(L("激活", "Activate")) { store.setActive(selectedFamilies, true) }
-                    .buttonStyle(.plain)
-                    .font(Theme.ui(8.5, weight: .medium))
-                    .foregroundStyle(Theme.accent)
+                    .font(Theme.ui(9.5, weight: .medium))
+                    .foregroundStyle(Theme.ink)
+                Button {
+                    store.setActive(selectedFamilies, true)
+                } label: {
+                    Text(L("激活", "Activate"))
+                        .font(Theme.ui(9.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 3.5)
+                        .background(Theme.accent, in: Capsule())
+                }
+                .buttonStyle(.plain)
                 Button(L("停用", "Deactivate")) { store.setActive(selectedFamilies, false) }
                     .buttonStyle(.plain)
-                    .font(Theme.ui(8.5, weight: .medium))
+                    .font(Theme.ui(9.5, weight: .medium))
                     .foregroundStyle(Theme.accent)
                 Button(L("移除", "Remove")) { confirmRemoveSelection() }
                     .buttonStyle(.plain)
-                    .font(Theme.ui(8.5, weight: .medium))
-                    .foregroundStyle(Color.red.opacity(0.75))
+                    .font(Theme.ui(9.5, weight: .medium))
+                    .foregroundStyle(Color.red.opacity(0.8))
             }
 
             Spacer()
             Text(L("\(visibleFamilies.count) 个可见", "\(visibleFamilies.count) visible"))
-                .font(Theme.ui(8.5))
-                .foregroundStyle(Theme.muted)
+                .font(Theme.ui(10, weight: .semibold))
+                .foregroundStyle(Theme.ink.opacity(0.65))
         }
         .padding(.horizontal, 28)
         .frame(height: 34)
@@ -1374,7 +1410,6 @@ struct SpecimenLibraryView: View {
         }
         selection = [family.name]
         anchor = family.name
-        detailTarget = family
     }
 }
 

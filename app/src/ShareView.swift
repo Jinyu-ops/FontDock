@@ -13,7 +13,17 @@ struct SharePopover: View {
 
     private var installPrompt: String {
         """
-        帮我在 macOS 上安装 FontDock（一个菜单栏字体工具），按下面步骤做：
+        【FontDock 是什么】
+        macOS 菜单栏字体工具：把你电脑里收藏的字体，变成 AI 能查、能判断、能直接用的能力层。
+        装上之后，你的 AI 可以做这些事：
+        · 列出你有哪款字体、每款有哪些字重、支持什么语言
+        · 给一段文字，判断哪款字体能完整显示、会不会缺字
+        · 查一款字体能不能商用、许可是什么
+        · 直接用你本机真实安装的字体出图、做排版
+        开源（MIT），所有字体数据只留在本机，不上传任何地方。
+
+        【帮我装一下】
+        请帮我在这台 Mac 上安装 FontDock，按下面步骤做：
         1. 下载 https://github.com/Jinyu-ops/FontDock/releases/latest/download/FontDock.zip 到 /tmp
         2. 解压，把里面的 FontDock.app 移到 /Applications；如果已经有旧版，先删掉旧版再移
         3. 终端运行：xattr -d com.apple.quarantine /Applications/FontDock.app
@@ -42,15 +52,15 @@ struct SharePopover: View {
                     .foregroundStyle(Theme.muted)
             }
 
-            Text(L("发给朋友，让他的 AI 照着装。", "Send to a friend; their AI can install it."))
+            Text(L("整段发给朋友：前半段告诉他这是什么，后半段让他的 AI 照着装。", "Send the whole block: the intro explains what it is, then their AI installs it."))
                 .font(Theme.ui(10))
                 .foregroundStyle(Theme.muted)
                 .padding(.top, 4)
 
             VStack(spacing: 0) {
                 shareRow(
-                    L("AI 安装指令", "Install prompt for AI"),
-                    detail: L("下载安装包，不用装 Xcode", "Downloads the app; no Xcode needed"),
+                    L("发给朋友（介绍 + 安装）", "Send to a friend (intro + install)"),
+                    detail: L("直接粘贴给他，复制给 AI 就能装", "Paste to your friend, hand it to their AI"),
                     text: installPrompt
                 )
                 Rectangle().fill(Theme.hairline).frame(height: 1)

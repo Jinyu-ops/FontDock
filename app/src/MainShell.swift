@@ -130,9 +130,16 @@ struct MainShellView: View {
             Button {
                 showShare.toggle()
             } label: {
-                Image(systemName: "square.and.arrow.up")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Theme.muted)
+                HStack(spacing: 5) {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 9.5, weight: .semibold))
+                    Text(L("分享给朋友", "Share with a friend"))
+                        .font(Theme.ui(11, weight: .semibold))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 5.5)
+                .background(Theme.accent, in: Capsule())
             }
             .buttonStyle(.plain)
             .help(L("分享给朋友", "Share with a friend"))
