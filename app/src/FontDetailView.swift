@@ -50,6 +50,8 @@ struct FontDetailSheet: View {
             Rectangle().fill(Theme.hairline).frame(height: 1)
             styleBlock(family)
             Rectangle().fill(Theme.hairline).frame(height: 1)
+            qualityBlock(family)
+            Rectangle().fill(Theme.hairline).frame(height: 1)
             metaBlock(family)
             Rectangle().fill(Theme.hairline).frame(height: 1)
             fileBlock(family, file: file)
@@ -298,6 +300,56 @@ struct FontDetailSheet: View {
         editing = nil
     }
 
+    // MARK: 体检
+
+    /// 标注「别用 / 注意」的字体，理由要直接摆出来，不能藏在折叠区或 hover 里。
+    private func qualityBlock(_ family: FontFamily) -> some View {
+        let quality = family.representativeFile?.quality
+        let tier = quality?.tier ?? "unknown"
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(L("体检", "Health"))
+                    .font(Theme.ui(9, weight: .semibold))
+                    .tracking(0.4)
+                    .foregroundStyle(Theme.muted)
+                Spacer()
+                if quality != nil {
+                    Text(qualityLabel(tier))
+                        .font(Theme.ui(9, weight: .medium))
+                        .foregroundStyle(qualityTint(tier))
+                }
+            }
+            if let quality {
+                if tier == "ok" {
+                    Text(quality.summary)
+                        .font(Theme.ui(11))
+                        .foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    // 有问题的字体：逐条列具体原因，不再重复一句总结。
+                    ForEach(quality.checks.filter { $0.level != "ok" }, id: \.id) { check in
+                        HStack(alignment: .top, spacing: 8) {
+                            Circle()
+                                .fill(qualityTint(check.level))
+                                .frame(width: 5, height: 5)
+                                .padding(.top, 5)
+                            Text(check.summary)
+                                .font(Theme.ui(10.5))
+                                .foregroundStyle(qualityTint(check.level))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            } else {
+                Text(L("还没体检过，可以在设置里「重新扫描」补上。", "Not audited yet; run Rescan in Settings."))
+                    .font(Theme.ui(10))
+                    .foregroundStyle(Theme.muted)
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 16)
+    }
+
     // MARK: 可改的元数据
 
     private func metaBlock(_ family: FontFamily) -> some View {
@@ -358,21 +410,6 @@ struct FontDetailSheet: View {
                     }
                     if let copyright = info.copyright, !copyright.isEmpty {
                         infoLine(L("版权", "Copyright"), copyright)
-                    }
-                    if let quality = family.representativeFile?.quality {
-                        Divider().overlay(Theme.hairline)
-                        ForEach(quality.checks, id: \.id) { check in
-                            HStack(alignment: .top, spacing: 8) {
-                                Circle()
-                                    .fill(qualityTint(check.level))
-                                    .frame(width: 5, height: 5)
-                                    .padding(.top, 5)
-                                Text(check.summary)
-                                    .font(Theme.ui(9.5))
-                                    .foregroundStyle(Theme.muted)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
                     }
                 }
                 .padding(.top, 8)

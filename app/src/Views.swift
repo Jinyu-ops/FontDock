@@ -120,6 +120,7 @@ enum StatusFilter: String, CaseIterable, Identifiable {
     case untagged
     case commercialAllowed
     case commercialDenied
+    case commercialUnknown
 
     var id: String { rawValue }
     var label: String {
@@ -132,6 +133,7 @@ enum StatusFilter: String, CaseIterable, Identifiable {
         case .untagged: return L("未标注", "Unlabeled")
         case .commercialAllowed: return L("可商用", "Commercial")
         case .commercialDenied: return L("不可商用", "No commercial")
+        case .commercialUnknown: return L("未知", "Unknown")
         }
     }
 
@@ -145,6 +147,7 @@ enum StatusFilter: String, CaseIterable, Identifiable {
         case .untagged: return family.tagList.isEmpty && (family.usageHint?.isEmpty ?? true)
         case .commercialAllowed: return commercialUse(for: family) == .allowed
         case .commercialDenied: return commercialUse(for: family) == .denied
+        case .commercialUnknown: return commercialUse(for: family) == .unknown
         }
     }
 }
@@ -835,7 +838,16 @@ struct SpecimenLibraryView: View {
             )
             filterRow(
                 L("状态", "Status"),
-                options: StatusFilter.allCases.map { FilterOption(value: $0, label: $0.label) },
+                options: [StatusFilter.all, .active, .inactive, .missing, .warning, .untagged]
+                    .map { FilterOption(value: $0, label: $0.label) },
+                selected: status,
+                count: statusCount,
+                onSelect: { status = $0 }
+            )
+            filterRow(
+                L("商用", "License"),
+                options: [.commercialAllowed, .commercialDenied, .commercialUnknown]
+                    .map { FilterOption(value: $0, label: $0.label) },
                 selected: status,
                 count: statusCount,
                 onSelect: { status = $0 }
