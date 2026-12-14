@@ -70,6 +70,14 @@ FontDock 把这些变成 AI 能查询、能判断、能直接使用的能力。
 
 ## 安装
 
+### 让 AI 帮你装
+
+把下面这段复制给你的 AI agent（Claude Code、Cursor、Codex CLI 等），它会自动完成下载、构建、安装：
+
+> 克隆 https://github.com/Jinyu-ops/FontDock 到本地，进入 app 目录执行 ./build.sh 构建，把生成的 FontDock.app 移到 /Applications 并打开。如果缺少 Xcode Command Line Tools，先执行 xcode-select --install 装好。
+
+### 手动安装
+
 要求 macOS 14+ 与 Xcode Command Line Tools（`xcode-select --install`），无其它依赖。
 
 ```sh

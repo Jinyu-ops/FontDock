@@ -67,6 +67,14 @@ FontDock은 로컬 폰트를 AI가 조회하고 판단하고 직접 사용할 �
 
 ## 설치
 
+### AI에게 설치 맡기기
+
+다음 문장을 AI 에이전트(Claude Code, Cursor, Codex CLI 등)에 복사하면 다운로드·빌드·설치를 자동으로 합니다:
+
+> https://github.com/Jinyu-ops/FontDock 를 로컬에 클론하고, app 디렉터리에서 ./build.sh 를 실행해 빌드한 뒤, 생성된 FontDock.app 을 /Applications 로 옮기고 실행해 주세요. Xcode Command Line Tools 가 없으면 먼저 xcode-select --install 로 설치하세요.
+
+### 수동 설치
+
 macOS 14+ 및 Xcode Command Line Tools(`xcode-select --install`)가 필요합니다. 다른 의존성은 없습니다.
 
 ```sh

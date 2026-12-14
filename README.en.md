@@ -70,6 +70,14 @@ Download the latest `FontDock.zip` from [Releases](https://github.com/Jinyu-ops/
 
 ## Install
 
+### Let your AI install it
+
+Copy this to your AI agent (Claude Code, Cursor, Codex CLI, …) and it will download, build and install for you:
+
+> Clone https://github.com/Jinyu-ops/FontDock, run `./build.sh` in the `app` directory, move the built FontDock.app to /Applications, then open it. Install Xcode Command Line Tools first (xcode-select --install) if missing.
+
+### Manual install
+
 Requires macOS 14+ and Xcode Command Line Tools (`xcode-select --install`). No other dependencies.
 
 ```sh
