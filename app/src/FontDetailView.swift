@@ -165,8 +165,8 @@ struct FontDetailSheet: View {
                 editActions(.usageHint, family: family)
             } else {
                 Text(family.usageHint.flatMap { $0.isEmpty ? nil : $0 }
-                     ?? L("还没写。写一句它适合什么，AI 选字体时也会看到。",
-                          "Nothing yet. One line about where it works; AI reads this too."))
+                     ?? L("写一句它适合什么场景，AI 选字时会参考。",
+                          "One line about where it works; AI reads this too."))
                     .font(family.usageHint == nil ? Theme.ui(11) : Theme.ui(11.5))
                     .foregroundStyle(family.usageHint == nil ? Theme.muted : Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
@@ -189,9 +189,24 @@ struct FontDetailSheet: View {
                     editActions(.tags, family: family)
                 } else {
                     if family.tagList.isEmpty {
-                        Text(L("未标注", "None"))
-                            .font(Theme.ui(10))
+                        Button {
+                            editing = .tags
+                            draft = ""
+                        } label: {
+                            HStack(spacing: 3) {
+                                Image(systemName: "plus")
+                                    .font(.system(size: 8, weight: .semibold))
+                                Text(L("加标签", "Add tags"))
+                                    .font(Theme.ui(9.5))
+                            }
                             .foregroundStyle(Theme.muted)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .overlay(Capsule().stroke(Theme.hairline, lineWidth: 1))
+                            .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        Spacer(minLength: 0)
                     } else {
                         ForEach(family.tagList, id: \.self) { tag in
                             Text(tag)
@@ -201,9 +216,9 @@ struct FontDetailSheet: View {
                                 .padding(.vertical, 2)
                                 .background(Capsule().fill(Theme.accent.opacity(0.1)))
                         }
+                        Spacer(minLength: 0)
+                        editButton(.tags, value: family.tagList.joined(separator: ", "))
                     }
-                    Spacer(minLength: 0)
-                    editButton(.tags, value: family.tagList.joined(separator: ", "))
                 }
             }
         }
@@ -514,16 +529,25 @@ struct FontDetailSheet: View {
     }
 
     private func editButton(_ field: Field, value: String) -> some View {
-        Button {
+        let isEmpty = value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return Button {
             editing = field
             draft = value
         } label: {
-            Image(systemName: "square.and.pencil")
-                .font(.system(size: 10.5))
-                .foregroundStyle(Theme.muted.opacity(0.75))
+            HStack(spacing: 4) {
+                Image(systemName: isEmpty ? "plus" : "square.and.pencil")
+                    .font(.system(size: 9, weight: .medium))
+                Text(isEmpty ? L("填写", "Add") : L("编辑", "Edit"))
+                    .font(Theme.ui(9.5, weight: .medium))
+            }
+            .foregroundStyle(isEmpty ? Theme.accent : Theme.muted)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3.5)
+            .background(Capsule().fill(isEmpty ? Theme.accent.opacity(0.1) : Color.clear))
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .help(L("编辑", "Edit"))
+        .help(isEmpty ? L("填写", "Add") : L("编辑", "Edit"))
     }
 
     private func editActions(_ field: Field, family: FontFamily) -> some View {

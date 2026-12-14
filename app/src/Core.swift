@@ -1258,6 +1258,30 @@ final class FontStore: ObservableObject {
         return destination
     }
 
+    /// 导入时自动填的语义标签：只用能确定的事实（风格 / 语言 / 可变），不猜用途。
+    /// 「适合什么」不自动写 —— AI 会读它，模板套话比空值更糟。
+    private func autoTags(for file: FontFile) -> [String]? {
+        var tags: [String] = []
+        for code in (file.styles ?? []).prefix(2) {
+            tags.append(FontStyleTag.label(code))
+        }
+        switch file.primaryLanguage {
+        case "zh": tags.append(L("中文", "Chinese"))
+        case "mixed": tags.append(L("中西", "Mixed"))
+        case "latin": tags.append(L("西文", "Latin"))
+        case "ja": tags.append(L("日文", "Japanese"))
+        case "ko": tags.append(L("韩文", "Korean"))
+        case "vietnamese": tags.append(L("越南语", "Vietnamese"))
+        case "cyrillic": tags.append(L("西里尔", "Cyrillic"))
+        case "greek": tags.append(L("希腊", "Greek"))
+        case "arabic": tags.append(L("阿拉伯", "Arabic"))
+        case "thai": tags.append(L("泰文", "Thai"))
+        default: break
+        }
+        if file.isVariable == true { tags.append(L("可变", "Variable")) }
+        return tags.isEmpty ? nil : Array(tags.prefix(4))
+    }
+
     private func merge(_ files: [FontFile]) {
         var changed = false
         for file in files {
@@ -1287,6 +1311,7 @@ final class FontStore: ObservableObject {
                     name: file.family,
                     files: [file],
                     active: healthy,
+                    tags: autoTags(for: file),
                     styles: file.styles,
                     styleConfidence: file.styleConfidence
                 ))
