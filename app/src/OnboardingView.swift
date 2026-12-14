@@ -34,7 +34,6 @@ struct OnboardingView: View {
         .padding(32)
         .frame(width: 640, height: 560, alignment: .topLeading)
         .background(Theme.paper)
-        .id(colorScheme)
     }
 
     // MARK: - 第一步：数据文件夹

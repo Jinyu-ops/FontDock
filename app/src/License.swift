@@ -82,7 +82,12 @@ enum LicenseInspector {
               let descriptor = descriptors.first else {
             return LicenseInfo()
         }
-        let font = CTFontCreateWithFontDescriptor(descriptor, 12, nil)
+        let font = CTFontCreateWithFontDescriptor(descriptor, 1000, nil)
+        return inspect(font: font)
+    }
+
+    /// 复用已经创建好的 CTFont 读许可信息。
+    static func inspect(font: CTFont) -> LicenseInfo {
         let copyright = copyName(font, kCTFontCopyrightNameKey)
         let license = copyName(font, kCTFontLicenseNameKey)
         let url = copyName(font, kCTFontLicenseURLNameKey)

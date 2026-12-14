@@ -2,6 +2,7 @@ import Foundation
 import AppKit
 import CryptoKit
 import ImageIO
+import CoreText
 
 /// 行预览位图缓存：内存 + 磁盘。
 ///
@@ -14,6 +15,11 @@ final class ThumbnailCache {
 
     private let memory = NSCache<NSString, CGImage>()
     private var rowsDirectory: URL?
+    private let lock = NSLock()
+    /// path -> 字体文件 mtime；避免每次 draw 都 stat（字体库在 U 盘 ExFAT 上时尤其慢）。
+    private var mtimeByPath: [String: TimeInterval] = [:]
+    /// "path#face#size" -> CTFont；避免每帧重建字体描述符。
+    private var fontCache: [String: CTFont] = [:]
 
     private init() {
         memory.countLimit = 500
@@ -22,6 +28,7 @@ final class ThumbnailCache {
 
     /// 绑定当前字体库；App 启动、换库时调用。
     func configure(libraryRoot: URL) {
+        invalidateMetadata()
         let preferred = libraryRoot.appendingPathComponent(".fontdock-cache/rows", isDirectory: true)
         if (try? FileManager.default.createDirectory(at: preferred, withIntermediateDirectories: true)) != nil {
             rowsDirectory = preferred
@@ -51,12 +58,57 @@ final class ThumbnailCache {
                    $0.redComponent, $0.greenComponent, $0.blueComponent, $0.alphaComponent)
         } ?? "?"
         // 字体文件被替换时（mtime 变），旧缓存自动失效。
-        let mtime = (try? FileManager.default
-            .attributesOfItem(atPath: path)[.modificationDate] as? Date)?
-            .timeIntervalSince1970 ?? 0
+        let mtime = modificationTime(for: path)
         let seed = "\(path)#\(faceIndex)|\(Int(mtime))|\(text)|\(Int(fontSize))|\(colorPart)|\(Int(width))x\(Int(height))"
         let hash = SHA256.hash(data: Data(seed.utf8)).map { String(format: "%02x", $0) }.joined()
         return String(hash.prefix(32))
+    }
+
+    private func modificationTime(for path: String) -> TimeInterval {
+        lock.lock()
+        if let cached = mtimeByPath[path] {
+            lock.unlock()
+            return cached
+        }
+        lock.unlock()
+        let value = (try? FileManager.default
+            .attributesOfItem(atPath: path)[.modificationDate] as? Date)?
+            .timeIntervalSince1970 ?? 0
+        lock.lock()
+        mtimeByPath[path] = value
+        lock.unlock()
+        return value
+    }
+
+    /// 字体扫描/导入后调用：清掉 mtime 与字体缓存，避免替换字体文件后继续用旧 key / 旧字形。
+    func invalidateMetadata() {
+        lock.lock()
+        mtimeByPath.removeAll()
+        fontCache.removeAll()
+        lock.unlock()
+        memory.removeAllObjects()
+    }
+
+    /// 取注册行预览用的 CTFont；按 path/face/字号缓存。
+    func font(path: String, faceIndex: Int, fontSize: CGFloat) -> CTFont? {
+        guard !path.isEmpty else { return nil }
+        let sizeKey = Int((fontSize * 100).rounded())
+        let key = "\(path)#\(faceIndex)#\(sizeKey)"
+        lock.lock()
+        if let cached = fontCache[key] {
+            lock.unlock()
+            return cached
+        }
+        lock.unlock()
+        guard let descriptors = CTFontManagerCreateFontDescriptorsFromURL(
+            URL(fileURLWithPath: path) as CFURL
+        ) as? [CTFontDescriptor], !descriptors.isEmpty else { return nil }
+        let index = faceIndex >= 0 && faceIndex < descriptors.count ? faceIndex : 0
+        let font = CTFontCreateWithFontDescriptor(descriptors[index], fontSize, nil)
+        lock.lock()
+        fontCache[key] = font
+        lock.unlock()
+        return font
     }
 
     func image(for key: String) -> CGImage? {
@@ -101,6 +153,10 @@ final class ThumbnailCache {
     /// 清空磁盘与内存缓存。
     func clear() {
         memory.removeAllObjects()
+        lock.lock()
+        mtimeByPath.removeAll()
+        fontCache.removeAll()
+        lock.unlock()
         guard let directory = rowsDirectory,
               let items = try? FileManager.default.contentsOfDirectory(
                 at: directory, includingPropertiesForKeys: nil

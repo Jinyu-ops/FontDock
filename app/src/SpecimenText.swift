@@ -21,22 +21,24 @@ struct SpecimenTextView: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: SpecimenLineView, context: Context) {
-        nsView.filePath = filePath
-        nsView.faceIndex = faceIndex
-        nsView.text = text
-        nsView.fontSize = fontSize
-        nsView.color = color
-        nsView.needsDisplay = true
+        // 只在值真正变化时改 AppKit 状态；每轮无条件赋值会诱发 SwiftUI 更新重入。
+        if nsView.filePath != filePath { nsView.filePath = filePath }
+        if nsView.faceIndex != faceIndex { nsView.faceIndex = faceIndex }
+        if nsView.text != text { nsView.text = text }
+        if nsView.fontSize != fontSize { nsView.fontSize = fontSize }
+        if nsView.color != color { nsView.color = color }
     }
 }
 
 final class SpecimenLineView: NSView {
-    var filePath = "" { didSet { needsDisplay = true } }
+    var filePath = "" { didSet { if oldValue != filePath { cachedKey = nil; needsDisplay = true } } }
     /// TTC 集合里的 face index。
-    var faceIndex = 0 { didSet { needsDisplay = true } }
-    var text = "" { didSet { needsDisplay = true } }
-    var fontSize: CGFloat = 13 { didSet { needsDisplay = true } }
-    var color: NSColor = .labelColor { didSet { needsDisplay = true } }
+    var faceIndex = 0 { didSet { if oldValue != faceIndex { cachedKey = nil; needsDisplay = true } } }
+    var text = "" { didSet { if oldValue != text { cachedKey = nil; needsDisplay = true } } }
+    var fontSize: CGFloat = 13 { didSet { if oldValue != fontSize { cachedKey = nil; needsDisplay = true } } }
+    var color: NSColor = .labelColor { didSet { if oldValue != color { cachedKey = nil; needsDisplay = true } } }
+    private var cachedKey: String?
+    private var cachedKeySize: CGSize = .zero
 
     override var isFlipped: Bool { false }
 
@@ -44,15 +46,23 @@ final class SpecimenLineView: NSView {
         guard !text.isEmpty, bounds.width > 1, bounds.height > 1,
               let context = NSGraphicsContext.current?.cgContext else { return }
 
-        let key = ThumbnailCache.shared.key(
-            path: filePath,
-            faceIndex: faceIndex,
-            text: text,
-            fontSize: fontSize,
-            color: color,
-            width: bounds.width,
-            height: bounds.height
-        )
+        let key: String
+        if let cachedKey, cachedKeySize == bounds.size {
+            key = cachedKey
+        } else {
+            let computed = ThumbnailCache.shared.key(
+                path: filePath,
+                faceIndex: faceIndex,
+                text: text,
+                fontSize: fontSize,
+                color: color,
+                width: bounds.width,
+                height: bounds.height
+            )
+            cachedKey = computed
+            cachedKeySize = bounds.size
+            key = computed
+        }
         if let cached = ThumbnailCache.shared.image(for: key) {
             context.draw(cached, in: bounds)
             return
@@ -82,12 +92,8 @@ final class SpecimenLineView: NSView {
 
     private func drawLine(in context: CGContext) {
 
-        let font: CTFont
-        if let descriptor = fontDescriptor() {
-            font = CTFontCreateWithFontDescriptor(descriptor, fontSize, nil)
-        } else {
-            font = CTFontCreateWithName("Helvetica" as CFString, fontSize, nil)
-        }
+        let font = ThumbnailCache.shared.font(path: filePath, faceIndex: faceIndex, fontSize: fontSize)
+            ?? CTFontCreateWithName("Helvetica" as CFString, fontSize, nil)
 
         let attributes: [NSAttributedString.Key: Any] = [
             NSAttributedString.Key(kCTFontAttributeName as String): font,
@@ -119,16 +125,5 @@ final class SpecimenLineView: NSView {
         let top = max(0, (bounds.height - (ascent + descent)) / 2)
         context.textPosition = CGPoint(x: 0, y: bounds.height - top - ascent)
         CTLineDraw(finalLine, context)
-    }
-
-    private func fontDescriptor() -> CTFontDescriptor? {
-        guard !filePath.isEmpty else { return nil }
-        guard let descriptors = CTFontManagerCreateFontDescriptorsFromURL(
-            URL(fileURLWithPath: filePath) as CFURL
-        ) as? [CTFontDescriptor] else {
-            return nil
-        }
-        guard faceIndex >= 0, faceIndex < descriptors.count else { return descriptors.first }
-        return descriptors[faceIndex]
     }
 }

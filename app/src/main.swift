@@ -3,7 +3,13 @@ import AppKit
 import CoreText
 import UniformTypeIdentifiers
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    /// 主窗口固定宽度；仅允许纵向调整高度。
+    private let libraryWindowWidth: CGFloat = 1000
+    /// 默认高度：让右侧 Inspector 底部操作按钮（激活/复制给 AI/在 Finder 中显示）完整露出。
+    /// 实测桌面窗口高度 776，最小高度仍保留 640 供用户压缩。
+    private let libraryWindowDefaultHeight: CGFloat = 776
+    private let libraryWindowMinHeight: CGFloat = 640
     var store: FontStore!
     var statusItem: NSStatusItem!
     var panel: PopoverPanel!
@@ -57,7 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(
             forName: .fontdockLanguageChanged, object: nil, queue: .main
         ) { [weak self] _ in
-            self?.buildPanel()
+            if self?.panel != nil { self?.buildPanel() }
             self?.libraryWindow?.title = L("字体库", "Library")
         }
         buildMenu()
@@ -73,7 +79,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
 
-        buildPanel()
         if let pendingDetail {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                 NotificationCenter.default.post(name: .fontdockOpenDetail, object: pendingDetail)
@@ -93,7 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         } else if !CommandLine.arguments.contains("--show-popover") {
             // 双击 App 图标启动时，直接把主窗口带出来。
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            DispatchQueue.main.async {
                 self.openLibraryWindow()
             }
         }
@@ -167,7 +172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func buildPanel() {
         panel = PopoverPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 380, height: popoverHeight + 10),
+            contentRect: NSRect(x: 0, y: 0, width: 430, height: popoverHeight + 18),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -181,7 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.animationBehavior = .utilityWindow
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
-        chrome = PopoverChromeView(frame: NSRect(x: 0, y: 0, width: 380, height: popoverHeight + 10))
+        chrome = PopoverChromeView(frame: NSRect(x: 0, y: 0, width: 430, height: popoverHeight + 18))
         chrome.autoresizingMask = [.width, .height]
         let hosting = NSHostingView(rootView: PopoverView(
             store: store,
@@ -195,7 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ))
         hosting.translatesAutoresizingMaskIntoConstraints = false
         hosting.wantsLayer = true
-        hosting.layer?.cornerRadius = 12
+        hosting.layer?.cornerRadius = 16
         hosting.layer?.masksToBounds = true
         chrome.addSubview(hosting)
 
@@ -203,7 +208,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         resizeHandle.translatesAutoresizingMaskIntoConstraints = false
         chrome.addSubview(resizeHandle)
 
-        hostingHeight = hosting.heightAnchor.constraint(equalToConstant: 316)
+        hostingHeight = hosting.heightAnchor.constraint(equalToConstant: popoverHeight)
         NSLayoutConstraint.activate([
             hosting.leadingAnchor.constraint(equalTo: chrome.leadingAnchor),
             hosting.trailingAnchor.constraint(equalTo: chrome.trailingAnchor),
@@ -232,6 +237,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func togglePanel() {
+        if panel == nil {
+            showPanel()
+            return
+        }
         if panel.isVisible {
             hidePanel()
         } else {
@@ -244,13 +253,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showPanel(relayout: Bool) {
+        if panel == nil { buildPanel() }
         guard let screen = panelScreen() else { return }
         // 高度由 PopoverView.updateSize 回传；这里只做屏幕上限钳制
-        popoverHeight = min(max(popoverHeight, 320), maxPanelContentHeight)
+        popoverHeight = min(max(popoverHeight, 280), maxPanelContentHeight)
         if abs(hostingHeight.constant - popoverHeight) > 1 {
             hostingHeight.constant = popoverHeight
         }
-        let width: CGFloat = 380
+        let width: CGFloat = 430
         let height = popoverHeight + 18
         let anchor = panelAnchor()
         let visible = screen.visibleFrame
@@ -303,7 +313,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func applyManualHeight(_ proposed: CGFloat) {
         guard let screen = panelScreen() else { return }
-        let target = min(max(proposed, 320), screen.visibleFrame.height - 40)
+        let target = min(max(proposed, 280), screen.visibleFrame.height - 40)
         guard abs(target - popoverHeight) > 0.01 else { return }
         manualHeight = target
         popoverHeight = target
@@ -318,7 +328,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func hidePanel() {
-        guard panel.isVisible else { return }
+        guard panel != nil, panel.isVisible else { return }
         panel.orderOut(nil)
         removeMonitors()
     }
@@ -333,17 +343,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func setPanelHeight(_ contentHeight: CGFloat) {
         let preferred = manualHeight ?? contentHeight
-        popoverHeight = min(max(preferred, 320), maxPanelContentHeight)
-        hostingHeight.constant = popoverHeight
-        guard panel.isVisible else { return }
-        // 内容变化后延迟定位，避免连续布局回调中间态的错位
+        let target = min(max(preferred, 280), maxPanelContentHeight)
+        guard abs(target - popoverHeight) > 0.5 else { return }
+        popoverHeight = target
+        // 注意：这里是 PopoverView 的 SwiftUI 回调，不能同步改 Auto Layout 约束/窗口 frame，
+        // 否则会和布局过程重入（系统日志会报 layoutSubtreeIfNeeded 递归警告）。
         guard !repositionScheduled else { return }
         repositionScheduled = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.repositionScheduled = false
-            guard self.panel.isVisible else { return }
-            self.showPanel(relayout: true)
+            if abs(self.hostingHeight.constant - self.popoverHeight) > 0.5 {
+                self.hostingHeight.constant = self.popoverHeight
+            }
+            if self.panel.isVisible {
+                self.showPanel(relayout: true)
+            }
         }
     }
 
@@ -472,7 +487,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func openLibraryWindow() {
         if libraryWindow == nil {
             let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 760, height: 700),
+                contentRect: NSRect(
+                    x: 0,
+                    y: 0,
+                    width: libraryWindowWidth,
+                    height: libraryWindowDefaultHeight
+                ),
                 styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                 backing: .buffered,
                 defer: false
@@ -482,7 +502,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             window.titlebarAppearsTransparent = true
             window.isMovableByWindowBackground = true
             window.backgroundColor = Theme.nsPaper
-            window.minSize = NSSize(width: 760, height: 560)
+            window.minSize = NSSize(width: libraryWindowWidth, height: libraryWindowMinHeight)
+            window.maxSize = NSSize(width: libraryWindowWidth, height: 12000)
+            window.collectionBehavior = [.fullScreenNone]
+            window.isReleasedWhenClosed = false
+            window.delegate = self
+            // 使用自绘红绿灯：系统红绿灯固定贴在窗口顶部 16pt，无法和 52pt 高的品牌栏垂直居中。
+            for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+                window.standardWindowButton(button)?.isHidden = true
+            }
             let initialPage: MainPage
             if CommandLine.arguments.contains("--show-settings") {
                 initialPage = .settings
@@ -497,6 +525,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         NSApp.activate(ignoringOtherApps: true)
         libraryWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    // MARK: - 主窗口尺寸限制：宽度锁定，只允许纵向拉伸
+
+    func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
+        guard sender === libraryWindow else { return frameSize }
+        return NSSize(
+            width: libraryWindowWidth,
+            height: max(libraryWindowMinHeight, frameSize.height)
+        )
+    }
+
+    func windowShouldZoom(_ window: NSWindow, toFrame newFrame: NSRect) -> Bool {
+        window !== libraryWindow
+    }
+
+    func closeLibraryWindow() {
+        libraryWindow?.performClose(nil)
+    }
+
+    func minimizeLibraryWindow() {
+        libraryWindow?.miniaturize(nil)
+    }
+
+    /// 自绘绿灯：在「默认高度」和「屏幕可用高度」之间切换，宽度不变。
+    func toggleLibraryWindowHeight() {
+        guard let window = libraryWindow else { return }
+        let visibleHeight = (window.screen ?? NSScreen.main)?.visibleFrame.height ?? 800
+        let tallTarget = max(libraryWindowMinHeight, visibleHeight - 40)
+        let current = window.frame
+        let target = current.height >= tallTarget - 1 ? libraryWindowDefaultHeight : tallTarget
+        guard abs(target - current.height) > 0.5 else { return }
+        var frame = current
+        frame.origin.y += current.height - target
+        frame.size.height = target
+        window.setFrame(frame, display: true)
     }
 
     /// 点击 Dock 图标（或从 Finder 再打开）时，把主窗口带出来。
@@ -615,6 +679,10 @@ func runSelfTest(fontPath: String) -> Bool {
     print("selftest: license \(file.licenseKind ?? "nil") / \(file.copyright?.prefix(40) ?? "nil")")
 
     store.setActive(family, true)
+    let activeDeadline = Date().addingTimeInterval(20)
+    while store.pendingFontOperations > 0 && Date() < activeDeadline {
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+    }
     guard store.error == nil,
           store.families.first(where: { $0.name == family.name })?.active == true,
           isRegisteredOnSystem(file.path) else {
@@ -631,6 +699,10 @@ func runSelfTest(fontPath: String) -> Bool {
     print("selftest: quit unload OK")
 
     store.start(scan: false)
+    let restoreDeadline = Date().addingTimeInterval(20)
+    while store.pendingFontOperations > 0 && Date() < restoreDeadline {
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+    }
     guard store.error == nil, isRegisteredOnSystem(file.path) else {
         print("selftest: restart did not restore active set")
         return false

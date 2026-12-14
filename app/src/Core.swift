@@ -142,6 +142,9 @@ struct FontFile: Codable, Identifiable, Hashable {
     var sourceID: String? = nil
     /// 文件内容的 SHA-256；用于检测同一路径文件被替换。
     var sha256: String? = nil
+    /// 文件大小与修改时间：扫描时没变化就复用已有记录，避免重复读盘解析。
+    var fileSize: Int? = nil
+    var modifiedAt: Double? = nil
     var missing: Bool? = nil
     /// 导入体检结论（文件健康 / 字符覆盖 / 字形数）；旧库缺省为 nil。
     var quality: FontQuality? = nil
@@ -274,13 +277,21 @@ struct FontMetadata {
 }
 
 enum FontFileParser {
+    private static let copyLock = NSLock()
+
     static func enumerateFonts(in directory: URL) -> [URL] {
         let fm = FileManager.default
-        guard let enumerator = fm.enumerator(at: directory, includingPropertiesForKeys: nil) else {
+        guard let enumerator = fm.enumerator(
+            at: directory,
+            includingPropertiesForKeys: nil
+        ) else {
             return []
         }
         var urls: [URL] = []
         for case let url as URL in enumerator {
+            let name = url.lastPathComponent
+            // ExFAT/U 盘会生成 ._foo.ttf 这类 AppleDouble 影子文件，不能当字体读。
+            if name.hasPrefix(".") { continue }
             let ext = url.pathExtension.lowercased()
             if ["ttf", "otf", "ttc", "otc"].contains(ext) {
                 urls.append(url)
@@ -289,35 +300,58 @@ enum FontFileParser {
         return urls
     }
 
+    /// 文件大小 + 修改时间：扫描时没变就复用已有记录。
+    static func fileStamp(_ url: URL) -> (size: Int, mtime: Double)? {
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path) else { return nil }
+        let size = (attrs[.size] as? NSNumber)?.intValue ?? 0
+        let mtime = (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        return (size, mtime)
+    }
+
     /// 复制（可选）并解析一个字体文件；TTC 集合会拆成多个 FontFile。
     static func parse(fileURL: URL, copyInto library: URL?, sourceID: String) -> [FontFile] {
-        guard let data = try? Data(contentsOf: fileURL) else { return [] }
+        guard let data = try? Data(contentsOf: fileURL, options: .mappedIfSafe) else { return [] }
         let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
 
         let finalPath: String
         if let library {
             let destination = library.appendingPathComponent(String(hash.prefix(16)) + "-" + fileURL.lastPathComponent)
+            copyLock.lock()
             if !FileManager.default.fileExists(atPath: destination.path) {
                 do {
                     try FileManager.default.copyItem(at: fileURL, to: destination)
                 } catch {
+                    copyLock.unlock()
                     return []
                 }
             }
+            copyLock.unlock()
             finalPath = destination.path
         } else {
             finalPath = fileURL.standardizedFileURL.path
         }
 
+        let finalURL = URL(fileURLWithPath: finalPath)
+        let stamp = fileStamp(finalURL)
+        guard let descriptors = CTFontManagerCreateFontDescriptorsFromURL(finalURL as CFURL) as? [CTFontDescriptor],
+              !descriptors.isEmpty else { return [] }
         // TTC 集合里每个 face 都是可用的一款字体：全拆出来，别只取第一个。
-        // 单字体文件 descriptors.count == 1，行为与以前一致（faceIndex 保持 nil）。
-        let faceCount = (CTFontManagerCreateFontDescriptorsFromURL(URL(fileURLWithPath: finalPath) as CFURL) as? [CTFontDescriptor])?.count ?? 1
-        guard faceCount > 0 else { return [] }
+        let faceCount = descriptors.count
+        let openType = OpenTypeParser.parse(data: data)
         var out: [FontFile] = []
         for index in 0..<faceCount {
-            guard let metadata = metadata(at: finalPath, data: data, faceIndex: index) else { continue }
-            let quality = FontAuditor.audit(path: finalPath, data: data, faceIndex: index)
-            let style = StyleDetector.detect(path: finalPath, faceIndex: index)
+            // 一个 CTFont 同时供 metadata / 体检 / 风格 / 许可复用，避免重复创建和读盘。
+            let font = CTFontCreateWithFontDescriptor(descriptors[index], 1000, nil)
+            let license = LicenseInspector.inspect(font: font)
+            let metadata = metadata(
+                font: font,
+                descriptors: descriptors,
+                openType: openType,
+                license: license,
+                url: finalURL
+            )
+            let quality = FontAuditor.audit(font: font, data: data, openType: openType)
+            let style = StyleDetector.detect(font: font)
             out.append(FontFile(
                 path: finalPath,
                 family: metadata.family,
@@ -343,6 +377,8 @@ enum FontFileParser {
                 copyright: metadata.license.copyright,
                 sourceID: sourceID,
                 sha256: hash,
+                fileSize: stamp?.size,
+                modifiedAt: stamp?.mtime,
                 missing: false,
                 quality: quality,
                 styles: style.tags.isEmpty ? nil : style.tags,
@@ -358,13 +394,28 @@ enum FontFileParser {
               faceIndex >= 0, faceIndex < descriptors.count else {
             return nil
         }
-        let font = CTFontCreateWithFontDescriptor(descriptors[faceIndex], 16, nil)
-
-        var actualLanguage: Unmanaged<CFString>?
-        let localized = CTFontCopyLocalizedName(font, kCTFontFamilyNameKey, &actualLanguage) as String?
-
+        let font = CTFontCreateWithFontDescriptor(descriptors[faceIndex], 1000, nil)
         let fontData = data ?? (try? Data(contentsOf: url))
         let openType = fontData.flatMap { OpenTypeParser.parse(data: $0) }
+        return metadata(
+            font: font,
+            descriptors: descriptors,
+            openType: openType,
+            license: LicenseInspector.inspect(font: font),
+            url: url
+        )
+    }
+
+    /// 复用已有 CTFont / descriptors / openType / license 生成元数据。
+    static func metadata(
+        font: CTFont,
+        descriptors: [CTFontDescriptor],
+        openType: OpenTypeInfo?,
+        license: LicenseInfo,
+        url: URL
+    ) -> FontMetadata {
+        var actualLanguage: Unmanaged<CFString>?
+        let localized = CTFontCopyLocalizedName(font, kCTFontFamilyNameKey, &actualLanguage) as String?
 
         let family = openType?.typographicFamily
             ?? openType?.family
@@ -407,7 +458,7 @@ enum FontFileParser {
             glyphCount: glyphCount,
             foundry: foundry,
             designer: designer,
-            license: LicenseInspector.inspect(filePath: path)
+            license: license
         )
     }
 
@@ -556,6 +607,16 @@ final class FontStore: ObservableObject {
     @Published var isWorking = false
     @Published var workProgress: Double = 0
     @Published var workLabel = ""
+
+    /// 正在后台注册/注销的字体操作数（自测/调试用，主线程读写）。
+    private(set) var pendingFontOperations = 0
+    /// 激活操作串行队列：字体注册/注销可能要读 U 盘大文件，不能堵主线程。
+    private let fontQueue = DispatchQueue(label: "com.jinyu.fontdock.font-registration", qos: .userInitiated)
+    /// 后台队列实际注册到系统的路径（加锁读写，退出时据此可靠清理）。
+    private let systemRegisteredLock = NSLock()
+    private var systemRegistered = Set<String>()
+    /// 每个字族的激活代次：快速连点时只采纳最后一次操作的结果。
+    private var activationGenerations: [String: Int] = [:]
 
     /// 导入取消：主线程写、后台解析循环读。
     private let cancelLock = NSLock()
@@ -751,7 +812,7 @@ final class FontStore: ObservableObject {
     }
 
     func rescan() {
-        scanAll()
+        scanAll(force: true)
     }
 
     // MARK: 单实例
@@ -772,27 +833,50 @@ final class FontStore: ObservableObject {
 
     func start(scan: Bool = true) {
         let journal = readJournal()
-        for path in journal.registered {
-            _ = unregister(path: path)
+        let stalePaths = Array(Set(journal.registered))
+        let activeGroups: [(String, [String])] = families.filter { $0.active }.map { family in
+            (family.name, family.files.filter { $0.missing != true }.map(\.path))
         }
         registered.removeAll()
-        writeJournal()
-
-        for index in families.indices where families[index].active {
-            if let registrationError = register(family: families[index]) {
-                families[index].active = false
-                error = registrationError
+        pendingFontOperations += 1
+        fontQueue.async { [weak self] in
+            guard let self else { return }
+            for path in stalePaths {
+                _ = self.unregister(path: path)
+            }
+            let allPaths = activeGroups.flatMap { Array(Set($0.1)) }
+            let result = self.registerBatch(allPaths)
+            let succeeded = result.ok
+            var failures: [(String, [String])] = []
+            for (name, rawPaths) in activeGroups {
+                let failed = Array(Set(rawPaths)).filter { result.failed.contains($0) }
+                if !failed.isEmpty { failures.append((name, failed)) }
+            }
+            DispatchQueue.main.async {
+                self.registered.formUnion(succeeded)
+                for (name, failed) in failures {
+                    if let idx = self.families.firstIndex(where: { $0.name == name }) {
+                        self.families[idx].active = false
+                        self.error = .registerFailed(family: name, files: failed)
+                    }
+                }
+                self.writeJournal()
+                if !failures.isEmpty { self.persistAsync() }
+                self.finishFontOperation(writeState: false)
             }
         }
-        writeJournal()
-        saveLibrary()
         if scan {
             scanAll()
         }
     }
 
     func shutdown() {
-        for path in registered {
+        fontQueue.sync { }
+        systemRegisteredLock.lock()
+        let live = systemRegistered
+        systemRegistered.removeAll()
+        systemRegisteredLock.unlock()
+        for path in live {
             _ = unregister(path: path)
         }
         registered.removeAll()
@@ -825,9 +909,117 @@ final class FontStore: ObservableObject {
     }
 
     func setActive(_ family: FontFamily, _ on: Bool) {
-        _ = setActiveInternal(family, on)
+        guard let index = families.firstIndex(where: { $0.name == family.name }),
+              families[index].active != on else { return }
+
+        // 先改界面状态，点击即时反馈；注册/注销在后台串行执行，失败再回滚。
+        families[index].active = on
+        let name = family.name
+        let uniquePaths = Array(Set(families[index].files
+            .filter { $0.missing != true }
+            .map(\.path)))
+        if on && uniquePaths.isEmpty {
+            families[index].active = false
+            error = .registerFailed(family: name, files: [])
+            return
+        }
+        let generation = (activationGenerations[name] ?? 0) + 1
+        activationGenerations[name] = generation
+        pendingFontOperations += 1
+
+        fontQueue.async { [weak self] in
+            guard let self else { return }
+            if on {
+                var succeeded: [String] = []
+                var failed: [String] = []
+                for path in uniquePaths {
+                    if self.register(path: path) {
+                        succeeded.append(path)
+                    } else {
+                        failed.append(path)
+                    }
+                }
+                if !failed.isEmpty {
+                    for path in succeeded { _ = self.unregister(path: path) }
+                    let registrationError = FontDockError.registerFailed(family: name, files: failed)
+                    DispatchQueue.main.async {
+                        let isCurrent = self.activationGenerations[name] == generation
+                        if isCurrent,
+                           let idx = self.families.firstIndex(where: { $0.name == name }) {
+                            self.families[idx].active = false
+                            self.error = registrationError
+                        }
+                        self.finishFontOperation(writeState: isCurrent)
+                    }
+                    return
+                }
+                DispatchQueue.main.async {
+                    for path in succeeded { self.registered.insert(path) }
+                    let isCurrent = self.activationGenerations[name] == generation
+                    self.finishFontOperation(writeState: isCurrent)
+                }
+            } else {
+                for path in uniquePaths {
+                    _ = self.unregister(path: path)
+                }
+                DispatchQueue.main.async {
+                    for path in uniquePaths { self.registered.remove(path) }
+                    let isCurrent = self.activationGenerations[name] == generation
+                    self.finishFontOperation(writeState: isCurrent)
+                }
+            }
+        }
+    }
+
+    private func finishFontOperation(writeState: Bool) {
+        pendingFontOperations = max(0, pendingFontOperations - 1)
+        guard writeState else { return }
         writeJournal()
-        saveLibrary()
+        persistAsync()
+    }
+
+    /// 批量/合并后的字体注册：后台串行执行，不阻塞导入/扫描的主线程收尾。
+    private func queueRegistration(_ groups: [(name: String, paths: [String])]) {
+        let snapshot: [(String, [String])] = groups.compactMap { group in
+            let paths = Array(Set(group.paths.filter { !$0.isEmpty }))
+            return paths.isEmpty ? nil : (group.name, paths)
+        }
+        guard !snapshot.isEmpty else { return }
+        pendingFontOperations += 1
+        fontQueue.async { [weak self] in
+            guard let self else { return }
+            let allPaths = snapshot.flatMap { $0.1 }
+            let result = self.registerBatch(allPaths)
+            let succeeded = result.ok
+            var failures: [(String, [String])] = []
+            for (name, paths) in snapshot {
+                let failed = paths.filter { result.failed.contains($0) }
+                if !failed.isEmpty { failures.append((name, failed)) }
+            }
+            DispatchQueue.main.async {
+                self.registered.formUnion(succeeded)
+                for (name, failed) in failures {
+                    if let idx = self.families.firstIndex(where: { $0.name == name }) {
+                        self.families[idx].active = false
+                        self.error = .registerFailed(family: name, files: failed)
+                    }
+                }
+                self.writeJournal()
+                self.persistAsync()
+                self.finishFontOperation(writeState: false)
+            }
+        }
+    }
+
+    /// 抓一个快照，后台编码写盘；主线程不再等 IO。
+    private func persistAsync() {
+        guard canWriteLibrary else { return }
+        let snapshot = LibraryData(version: config.currentDataVersion, families: families)
+        let url = libraryURL
+        DispatchQueue.global(qos: .utility).async {
+            guard let data = try? JSONEncoder().encode(snapshot) else { return }
+            try? data.write(to: url, options: .atomic)
+        }
     }
 
     /// 设置语义标签（去重、去空白、保持顺序）。
@@ -946,11 +1138,7 @@ final class FontStore: ObservableObject {
     }
 
     func setActive(_ selected: [FontFamily], _ on: Bool) {
-        for family in selected {
-            _ = setActiveInternal(family, on)
-        }
-        writeJournal()
-        saveLibrary()
+        for family in selected { setActive(family, on) }
     }
 
     func deactivateAll() {
@@ -963,35 +1151,7 @@ final class FontStore: ObservableObject {
     }
 
     func activateAll() {
-        for index in families.indices where !families[index].active {
-            if let registrationError = register(family: families[index]) {
-                unregister(family: families[index])
-                error = registrationError
-                families[index].active = false
-            } else {
-                families[index].active = true
-            }
-        }
-        writeJournal()
-        saveLibrary()
-    }
-
-    private func setActiveInternal(_ family: FontFamily, _ on: Bool) -> Bool {
-        guard let index = families.firstIndex(where: { $0.name == family.name }) else { return false }
-
-        if on {
-            if let registrationError = register(family: families[index]) {
-                unregister(family: families[index])
-                error = registrationError
-                families[index].active = false
-                return false
-            }
-            families[index].active = true
-        } else {
-            unregister(family: families[index])
-            families[index].active = false
-        }
-        return true
+        setActive(families, true)
     }
 
     private func register(family: FontFamily) -> FontDockError? {
@@ -1023,9 +1183,59 @@ final class FontStore: ObservableObject {
         let url = URL(fileURLWithPath: path)
         var error: Unmanaged<CFError>?
         if CTFontManagerRegisterFontsForURL(url as CFURL, .session, &error) {
+            systemRegisteredLock.lock()
+            systemRegistered.insert(path)
+            systemRegisteredLock.unlock()
             return true
         }
-        return isAvailable(path)
+        if isAvailable(path) {
+            systemRegisteredLock.lock()
+            systemRegistered.insert(path)
+            systemRegisteredLock.unlock()
+            return true
+        }
+        return false
+    }
+
+    /// 批量注册：CoreText 批量接口一次处理多个文件，比逐个注册快且不阻塞主线程。
+    private func registerBatch(_ rawPaths: [String]) -> (ok: Set<String>, failed: Set<String>) {
+        let unique = Array(Set(rawPaths.filter { !$0.isEmpty }))
+        guard !unique.isEmpty else { return ([], []) }
+        if unique.count < 4 {
+            var ok = Set<String>()
+            var failed = Set<String>()
+            for path in unique {
+                if register(path: path) { ok.insert(path) } else { failed.insert(path) }
+            }
+            return (ok, failed)
+        }
+        let urls = unique.map { URL(fileURLWithPath: $0) as CFURL } as CFArray
+        let semaphore = DispatchSemaphore(value: 0)
+        let lock = NSLock()
+        var hasError = false
+        CTFontManagerRegisterFontURLs(urls, .session, true) { errors, done in
+            if let list = errors as? [Any], !list.isEmpty {
+                lock.lock()
+                hasError = true
+                lock.unlock()
+            }
+            if done { semaphore.signal() }
+            return true
+        }
+        semaphore.wait()
+        if !hasError {
+            systemRegisteredLock.lock()
+            systemRegistered.formUnion(unique)
+            systemRegisteredLock.unlock()
+            return (Set(unique), [])
+        }
+        // 批量有错时逐个确认，区分真正不可用的路径。
+        var ok = Set<String>()
+        var failed = Set<String>()
+        for path in unique {
+            if register(path: path) { ok.insert(path) } else { failed.insert(path) }
+        }
+        return (ok, failed)
     }
 
     @discardableResult
@@ -1033,7 +1243,13 @@ final class FontStore: ObservableObject {
         let url = URL(fileURLWithPath: path)
         var error: Unmanaged<CFError>?
         _ = CTFontManagerUnregisterFontsForURL(url as CFURL, .session, &error)
-        return !isAvailable(path)
+        let removed = !isAvailable(path)
+        if removed {
+            systemRegisteredLock.lock()
+            systemRegistered.remove(path)
+            systemRegisteredLock.unlock()
+        }
+        return removed
     }
 
     private func isAvailable(_ path: String) -> Bool {
@@ -1061,7 +1277,6 @@ final class FontStore: ObservableObject {
         DispatchQueue.global(qos: .userInitiated).async {
             let expanded = Self.expandSources(inputs)
             let files = expanded.fonts
-            var parsed: [FontFile] = []
             var failures = expanded.failures
 
             guard !files.isEmpty else {
@@ -1084,19 +1299,49 @@ final class FontStore: ObservableObject {
                 self.workLabel = "解析 \(files.count) 个字体…"
             }
 
+            let total = files.count
+            let lock = NSLock()
+            var slots = [[FontFile]](repeating: [], count: total)
+            var failedFlags = [Bool](repeating: false, count: total)
+            var completed = 0
+            var lastReported = -1
+            let step = max(1, total / 30)
+
+            let queue = OperationQueue()
+            queue.qualityOfService = .userInitiated
+            queue.maxConcurrentOperationCount = max(2, min(8, ProcessInfo.processInfo.activeProcessorCount))
+
             for (index, url) in files.enumerated() {
-                if self.isCancelled { break }
-                let faces = FontFileParser.parse(fileURL: url, copyInto: library, sourceID: "managed")
-                if faces.isEmpty {
-                    failures.append(.unreadableFont(file: url.lastPathComponent))
-                } else {
-                    parsed.append(contentsOf: faces)
-                }
-                DispatchQueue.main.async {
-                    self.workProgress = Double(index + 1) / Double(files.count)
-                    self.workLabel = "解析 \(index + 1)/\(files.count) · \(url.lastPathComponent)"
+                queue.addOperation { [weak self] in
+                    guard let self else { return }
+                    if self.isCancelled { return }
+                    let faces = FontFileParser.parse(fileURL: url, copyInto: library, sourceID: "managed")
+                    lock.lock()
+                    if faces.isEmpty {
+                        failedFlags[index] = true
+                    } else {
+                        slots[index] = faces
+                    }
+                    completed += 1
+                    let current = completed
+                    let shouldReport = current == total || current - lastReported >= step
+                    if shouldReport { lastReported = current }
+                    lock.unlock()
+                    if shouldReport {
+                        DispatchQueue.main.async {
+                            self.workProgress = Double(current) / Double(total)
+                            self.workLabel = "解析 \(current)/\(total) · \(url.lastPathComponent)"
+                        }
+                    }
                 }
             }
+            queue.waitUntilAllOperationsAreFinished()
+
+            let parsed = slots.flatMap { $0 }
+            for index in 0..<total where failedFlags[index] {
+                failures.append(.unreadableFont(file: files[index].lastPathComponent))
+            }
+
             DispatchQueue.main.async {
                 for directory in expanded.tempDirs {
                     try? FileManager.default.removeItem(at: directory)
@@ -1152,38 +1397,101 @@ final class FontStore: ObservableObject {
         }
     }
 
-    func scanAll() {
+    func scanAll(force: Bool = false) {
         guard !isWorking else { return }
         isWorking = true
         workProgress = 0
-        workLabel = "扫描字体…"
+        workLabel = force ? "重新扫描字体…" : "扫描字体…"
 
         let managed = libraryRoot
         let mounted = settings.mountedPaths.map { URL(fileURLWithPath: $0, isDirectory: true) }
         let sources: [(URL, String)] = [(managed, "managed")] + mounted.map { ($0, $0.path) }
+        // 主线程先快照已有索引，后台按 path 对比 mtime/size，跳过没变化的字体。
+        let existing = Dictionary(grouping: families.flatMap(\.files), by: \.path)
 
         DispatchQueue.global(qos: .userInitiated).async {
-            var all: [URL] = []
-            var sourceOf: [String: String] = [:]
+            var all: [(url: URL, sourceID: String)] = []
+            var seenPaths = Set<String>()
             for (directory, sourceID) in sources {
                 for url in FontFileParser.enumerateFonts(in: directory) {
                     let path = url.standardizedFileURL.path
-                    if sourceOf[path] == nil {
-                        all.append(url)
-                        sourceOf[path] = sourceID
+                    // 同一个文件只扫一次；挂载目录与托管库重叠时以先出现的来源为准。
+                    if seenPaths.insert(path).inserted {
+                        all.append((url, sourceID))
                     }
                 }
             }
 
-            var parsed: [FontFile] = []
-            for (index, url) in all.enumerated() {
-                let sourceID = sourceOf[url.standardizedFileURL.path] ?? "managed"
-                parsed.append(contentsOf: FontFileParser.parse(fileURL: url, copyInto: nil, sourceID: sourceID))
+            let total = all.count
+            if total == 0 {
                 DispatchQueue.main.async {
-                    self.workProgress = all.isEmpty ? 1 : Double(index + 1) / Double(all.count)
+                    self.merge([])
+                    self.markMissing()
+                    self.isWorking = false
+                    self.workProgress = 1
+                    self.workLabel = ""
+                }
+                return
+            }
+
+            var results = [[FontFile]](repeating: [], count: total)
+            var toParse: [(index: Int, url: URL, sourceID: String)] = []
+            var completed = 0
+            for (index, item) in all.enumerated() {
+                let path = item.url.standardizedFileURL.path
+                if !force,
+                   let old = existing[path],
+                   let first = old.first,
+                   let oldSize = first.fileSize,
+                   let oldMtime = first.modifiedAt,
+                   let stamp = FontFileParser.fileStamp(item.url),
+                   oldSize == stamp.size,
+                   abs(oldMtime - stamp.mtime) < 0.001,
+                   old.allSatisfy({ $0.quality != nil && $0.styleConfidence != nil }) {
+                    results[index] = old.map { file in
+                        var copy = file
+                        copy.sourceID = item.sourceID
+                        copy.missing = false
+                        return copy
+                    }
+                    completed += 1
+                } else {
+                    toParse.append((index, item.url, item.sourceID))
                 }
             }
 
+            let lock = NSLock()
+            var lastReported = -1
+            let step = max(1, total / 30)
+            if completed > 0 {
+                DispatchQueue.main.async {
+                    if self.isWorking { self.workProgress = Double(completed) / Double(total) }
+                }
+            }
+
+            let queue = OperationQueue()
+            queue.qualityOfService = .userInitiated
+            queue.maxConcurrentOperationCount = max(2, min(8, ProcessInfo.processInfo.activeProcessorCount))
+            for work in toParse {
+                queue.addOperation {
+                    let faces = FontFileParser.parse(fileURL: work.url, copyInto: nil, sourceID: work.sourceID)
+                    lock.lock()
+                    results[work.index] = faces
+                    completed += 1
+                    let current = completed
+                    let shouldReport = current == total || current - lastReported >= step
+                    if shouldReport { lastReported = current }
+                    lock.unlock()
+                    if shouldReport {
+                        DispatchQueue.main.async {
+                            if self.isWorking { self.workProgress = Double(current) / Double(total) }
+                        }
+                    }
+                }
+            }
+            queue.waitUntilAllOperationsAreFinished()
+
+            let parsed = results.flatMap { $0 }
             DispatchQueue.main.async {
                 self.merge(parsed)
                 self.markMissing()
@@ -1284,29 +1592,40 @@ final class FontStore: ObservableObject {
 
     private func merge(_ files: [FontFile]) {
         var changed = false
+        var familyIndices: [String: Int] = [:]
+        for (index, family) in families.enumerated() {
+            familyIndices[family.name] = index
+        }
+        var pendingRegistration: [(name: String, paths: [String])] = []
         for file in files {
-            if let familyIndex = families.firstIndex(where: { $0.name == file.family }) {
+            if let familyIndex = familyIndices[file.family] {
                 if let fileIndex = families[familyIndex].files.firstIndex(where: {
                     ($0.path == file.path && $0.faceIndex == file.faceIndex) ||
                     $0.postScriptName == file.postScriptName ||
                     ($0.weight == file.weight && $0.style == file.style)
                 }) {
-                    families[familyIndex].files[fileIndex] = file
+                    if families[familyIndex].files[fileIndex] != file {
+                        families[familyIndex].files[fileIndex] = file
+                        changed = true
+                    }
                 } else {
                     families[familyIndex].files.append(file)
+                    changed = true
                     if families[familyIndex].active {
-                        _ = register(path: file.path)
+                        pendingRegistration.append((families[familyIndex].name, [file.path]))
                     }
                 }
                 if families[familyIndex].styles == nil, let styles = file.styles {
                     families[familyIndex].styles = styles
                     families[familyIndex].styleConfidence = file.styleConfidence
+                    changed = true
                 }
             } else {
                 // 导入默认激活：只有体检没问题的字体才自动打开开关；
                 // 覆盖不足 / 别用 的字体留未激活，等人看一眼。
                 let healthy = file.missing != true && (file.quality?.tier ?? "ok") == "ok"
                 let newIndex = families.count
+                familyIndices[file.family] = newIndex
                 families.append(FontFamily(
                     name: file.family,
                     files: [file],
@@ -1315,38 +1634,50 @@ final class FontStore: ObservableObject {
                     styles: file.styles,
                     styleConfidence: file.styleConfidence
                 ))
-                if healthy, let registrationError = register(family: families[newIndex]) {
-                    families[newIndex].active = false
-                    error = registrationError
+                if healthy {
+                    pendingRegistration.append((file.family, [file.path]))
                 }
+                changed = true
             }
-            changed = true
         }
 
         if changed {
             families.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            ThumbnailCache.shared.invalidateMetadata()
             writeJournal()
             saveLibrary()
+            if !pendingRegistration.isEmpty {
+                queueRegistration(pendingRegistration)
+            }
         }
     }
 
     private func markMissing() {
+        var changed = false
         for familyIndex in families.indices {
             for fileIndex in families[familyIndex].files.indices {
                 let path = families[familyIndex].files[fileIndex].path
                 let exists = FileManager.default.fileExists(atPath: path)
-                families[familyIndex].files[fileIndex].missing = !exists
-                if !exists {
+                let missing = !exists
+                let wasMissing = families[familyIndex].files[fileIndex].missing == true
+                if families[familyIndex].files[fileIndex].missing != missing {
+                    families[familyIndex].files[fileIndex].missing = missing
+                    changed = true
+                }
+                if !exists && !wasMissing {
                     _ = unregister(path: path)
                     registered.remove(path)
                 }
             }
             if families[familyIndex].active && families[familyIndex].files.allSatisfy({ $0.missing == true }) {
                 families[familyIndex].active = false
+                changed = true
             }
         }
-        writeJournal()
-        saveLibrary()
+        if changed {
+            writeJournal()
+            saveLibrary()
+        }
     }
 
     // MARK: 持久化

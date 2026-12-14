@@ -57,7 +57,7 @@ Open "Advanced: connect via MCP" and copy the standard `mcpServers` config into 
 
 ## For humans too
 
-![FontDock popover demo](docs/screenshots/demo.gif)
+![FontDock interface overview](docs/screenshots/demo.gif)
 
 
 FontDock lives in your menu bar. Click the `ƒ` icon:

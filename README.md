@@ -57,7 +57,7 @@ FontDock 把这些变成 AI 能查询、能判断、能直接使用的能力。
 
 ## 人也能用
 
-![FontDock 浮窗演示](docs/screenshots/demo.gif)
+![FontDock 界面一览](docs/screenshots/demo.gif)
 
 
 菜单栏常驻 `ƒ` 图标，点开就是字体面板：

@@ -43,7 +43,7 @@ FontDock은 로컬 폰트를 AI가 조회하고 판단하고 직접 사용할 �
 
 ## 사람에게도 편리함
 
-![FontDock 팝오버](docs/screenshots/demo.gif)
+![FontDock 화면 미리보기](docs/screenshots/demo.gif)
 
 
 메뉴 막대에 상주하는 `ƒ` 아이콘:

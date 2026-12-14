@@ -379,12 +379,14 @@ struct FontDetailSheet: View {
             editableRow(
                 L("类别", "Category"),
                 value: categoryLabel(family.effectiveCategory),
+                editValue: family.effectiveCategory ?? "other",
                 field: .category,
                 family: family
             )
             editableRow(
                 L("商用", "Commercial"),
                 value: licenseText(for: family),
+                editValue: licenseCode(for: family),
                 field: .license,
                 family: family
             )
@@ -480,6 +482,7 @@ struct FontDetailSheet: View {
         _ label: String,
         value: String,
         placeholder: String = "",
+        editValue: String? = nil,
         field: Field,
         family: FontFamily
     ) -> some View {
@@ -522,17 +525,18 @@ struct FontDetailSheet: View {
                     .lineLimit(2)
                     .textSelection(.enabled)
                 Spacer(minLength: 0)
-                editButton(field, value: value)
+                editButton(field, value: value, editValue: editValue)
             }
         }
         .padding(.vertical, 6)
     }
 
-    private func editButton(_ field: Field, value: String) -> some View {
+    private func editButton(_ field: Field, value: String, editValue: String? = nil) -> some View {
         let isEmpty = value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return Button {
             editing = field
-            draft = value
+            // 展示文案和存储 code 可能不同（如类别/商用）；编辑时要用 code，避免把中文写进 library.json。
+            draft = editValue ?? value
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: isEmpty ? "plus" : "square.and.pencil")
@@ -548,6 +552,14 @@ struct FontDetailSheet: View {
         }
         .buttonStyle(.plain)
         .help(isEmpty ? L("填写", "Add") : L("编辑", "Edit"))
+    }
+
+    private func licenseCode(for family: FontFamily) -> String {
+        switch commercialUse(for: family) {
+        case .allowed: return "allowed"
+        case .denied: return "denied"
+        case .unknown: return "unknown"
+        }
     }
 
     private func editActions(_ field: Field, family: FontFamily) -> some View {

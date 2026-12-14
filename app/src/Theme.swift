@@ -2,71 +2,66 @@ import SwiftUI
 import AppKit
 
 enum Theme {
-    // 跟随系统外观：深色 / 浅色两套色值，所有取色都是 computed，外观切换后重新求值。
-    private static var isDark: Bool {
-        NSApplication.shared.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-    }
-
-    static var paper: Color {
-        isDark
-            ? Color(red: 28 / 255, green: 27 / 255, blue: 25 / 255)
-            : Color(red: 246 / 255, green: 242 / 255, blue: 233 / 255)
-    }
-
-    static var paper2: Color {
-        isDark
-            ? Color(red: 36 / 255, green: 34 / 255, blue: 32 / 255)
-            : Color(red: 239 / 255, green: 234 / 255, blue: 224 / 255)
-    }
-
-    static var ink: Color {
-        isDark
-            ? Color(red: 237 / 255, green: 232 / 255, blue: 222 / 255)
-            : Color(red: 23 / 255, green: 21 / 255, blue: 18 / 255)
-    }
-
-    static var muted: Color {
-        isDark
-            ? Color(red: 154 / 255, green: 146 / 255, blue: 134 / 255)
-            : Color(red: 138 / 255, green: 130 / 255, blue: 114 / 255)
-    }
-
-    static var hairline: Color {
-        isDark
-            ? Color.white.opacity(0.14)
-            : Color(red: 23 / 255, green: 21 / 255, blue: 18 / 255).opacity(0.12)
-    }
-
-    static var accent: Color {
-        isDark
-            ? Color(red: 224 / 255, green: 106 / 255, blue: 78 / 255)
-            : Color(red: 201 / 255, green: 72 / 255, blue: 44 / 255)
-    }
-
-    /// 给 AppKit 绘制（窗口背景、SpecimenLineView）用，按当前外观解析。
-    static var nsPaper: NSColor {
+    // 跟随系统外观：用动态 NSColor，SwiftUI 的 Color(nsColor:) 会随外观自动解析，
+    // 不需要再用 .id(colorScheme) 把整棵视图树销毁重建（那样会丢筛选/选中状态，也放大重绘开销）。
+    private static func dynamic(_ light: NSColor, _ dark: NSColor) -> NSColor {
         NSColor(name: nil) { appearance in
-            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                ? NSColor(srgbRed: 28 / 255, green: 27 / 255, blue: 25 / 255, alpha: 1)
-                : NSColor(srgbRed: 246 / 255, green: 242 / 255, blue: 233 / 255, alpha: 1)
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
         }
     }
 
-    static var nsInk: NSColor {
-        NSColor(name: nil) { appearance in
-            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                ? NSColor(srgbRed: 237 / 255, green: 232 / 255, blue: 222 / 255, alpha: 1)
-                : NSColor(srgbRed: 23 / 255, green: 21 / 255, blue: 18 / 255, alpha: 1)
-        }
-    }
+    static let nsPaper = dynamic(
+        NSColor(srgbRed: 247 / 255, green: 244 / 255, blue: 237 / 255, alpha: 1),
+        NSColor(srgbRed: 12 / 255, green: 14 / 255, blue: 17 / 255, alpha: 1)
+    )
+    static let nsPaper2 = dynamic(
+        NSColor(srgbRed: 239 / 255, green: 236 / 255, blue: 228 / 255, alpha: 1),
+        NSColor(srgbRed: 18 / 255, green: 21 / 255, blue: 26 / 255, alpha: 1)
+    )
+    static let nsPanel = dynamic(
+        NSColor(srgbRed: 251 / 255, green: 249 / 255, blue: 244 / 255, alpha: 1),
+        NSColor(srgbRed: 15 / 255, green: 18 / 255, blue: 22 / 255, alpha: 1)
+    )
+    static let nsInk = dynamic(
+        NSColor(srgbRed: 23 / 255, green: 21 / 255, blue: 18 / 255, alpha: 1),
+        NSColor(srgbRed: 242 / 255, green: 237 / 255, blue: 227 / 255, alpha: 1)
+    )
+    static let nsMuted = dynamic(
+        NSColor(srgbRed: 119 / 255, green: 112 / 255, blue: 102 / 255, alpha: 1),
+        NSColor(srgbRed: 140 / 255, green: 139 / 255, blue: 134 / 255, alpha: 1)
+    )
+    static let nsHairline = dynamic(
+        NSColor(srgbRed: 23 / 255, green: 21 / 255, blue: 18 / 255, alpha: 0.09),
+        NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.085)
+    )
+    static let nsAccent = dynamic(
+        NSColor(srgbRed: 201 / 255, green: 72 / 255, blue: 44 / 255, alpha: 1),
+        NSColor(srgbRed: 255 / 255, green: 107 / 255, blue: 67 / 255, alpha: 1)
+    )
+    static let nsAccent2 = dynamic(
+        NSColor(srgbRed: 217 / 255, green: 129 / 255, blue: 85 / 255, alpha: 1),
+        NSColor(srgbRed: 255 / 255, green: 176 / 255, blue: 120 / 255, alpha: 1)
+    )
+    static let nsGood = dynamic(
+        NSColor(srgbRed: 31 / 255, green: 138 / 255, blue: 85 / 255, alpha: 1),
+        NSColor(srgbRed: 143 / 255, green: 227 / 255, blue: 176 / 255, alpha: 1)
+    )
+    static let nsWarn = dynamic(
+        NSColor(srgbRed: 154 / 255, green: 106 / 255, blue: 18 / 255, alpha: 1),
+        NSColor(srgbRed: 240 / 255, green: 198 / 255, blue: 116 / 255, alpha: 1)
+    )
 
-    static var nsMuted: NSColor {
-        NSColor(name: nil) { appearance in
-            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                ? NSColor(srgbRed: 154 / 255, green: 146 / 255, blue: 134 / 255, alpha: 1)
-                : NSColor(srgbRed: 138 / 255, green: 130 / 255, blue: 114 / 255, alpha: 1)
-        }
-    }
+    static var paper: Color { Color(nsColor: nsPaper) }
+    static var paper2: Color { Color(nsColor: nsPaper2) }
+    static var panel: Color { Color(nsColor: nsPanel) }
+    static var ink: Color { Color(nsColor: nsInk) }
+    static var muted: Color { Color(nsColor: nsMuted) }
+    static var hairline: Color { Color(nsColor: nsHairline) }
+    static var accent: Color { Color(nsColor: nsAccent) }
+    static var accent2: Color { Color(nsColor: nsAccent2) }
+    static var good: Color { Color(nsColor: nsGood) }
+    static var warn: Color { Color(nsColor: nsWarn) }
+
 
     /// 全局字号倍率：小字号放大更多，大标题只小幅放大，避免压垮版面。
     static func scaled(_ size: CGFloat) -> CGFloat {
@@ -86,6 +81,36 @@ enum Theme {
     }
 }
 
+/// 页面内容卡片：浅玻璃底 + 细描边，用来承载设置 / AI 接入的分组内容。
+struct FeatureCard<Content: View>: View {
+    let padding: CGFloat
+    private let content: () -> Content
+
+    init(padding: CGFloat = 18, @ViewBuilder content: @escaping () -> Content) {
+        self.padding = padding
+        self.content = content
+    }
+
+    var body: some View {
+        content()
+            .padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                ZStack {
+                    RoundedRectangle(cornerRadius: 16).fill(Theme.ink.opacity(0.028))
+                    RoundedRectangle(cornerRadius: 16).fill(
+                        LinearGradient(
+                            colors: [Theme.ink.opacity(0.035), Color.clear],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                }
+            )
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.hairline, lineWidth: 1))
+    }
+}
+
 struct SpecimenSwitch: View {
     @Binding var isOn: Bool
 
@@ -94,18 +119,27 @@ struct SpecimenSwitch: View {
             isOn.toggle()
         } label: {
             Capsule()
-                .fill(isOn ? Theme.accent : Color.clear)
+                .fill(isOn ? AnyShapeStyle(LinearGradient(
+                    colors: [Theme.accent, Theme.accent2],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )) : AnyShapeStyle(Color.clear))
                 .overlay(
                     Capsule()
-                        .stroke(isOn ? Theme.accent : Theme.hairline, lineWidth: 1)
+                        .stroke(isOn ? Color.white.opacity(0.16) : Theme.hairline, lineWidth: 1)
                 )
-                .frame(width: 30, height: 16)
-                .overlay(
+                .frame(width: 36, height: 20)
+                .overlay(alignment: isOn ? .trailing : .leading) {
                     Circle()
-                        .fill(isOn ? Color.white : Theme.muted.opacity(0.65))
-                        .frame(width: 10, height: 10)
-                        .offset(x: isOn ? 7 : -7)
-                )
+                        .fill(isOn ? Color(red: 1, green: 0.97, blue: 0.93) : Theme.muted.opacity(0.65))
+                        .frame(width: 14, height: 14)
+                        .padding(3)
+                }
+                .shadow(color: isOn ? Theme.accent.opacity(0.35) : .clear, radius: 8)
+                // 外扩点击热区，视觉开关本体不变。
+                .padding(.horizontal, 4)
+                .padding(.vertical, 4)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }

@@ -45,7 +45,7 @@ FontDock は「ローカルフォント」を AI が検索・判定・利用で�
 
 ## 人間にも便利
 
-![FontDock ポップオーバー](docs/screenshots/demo.gif)
+![FontDock 画面一覧](docs/screenshots/demo.gif)
 
 
 メニューバーに常駐する `ƒ` アイコン：

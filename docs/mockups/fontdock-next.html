@@ -1,0 +1,1174 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FontDock — Specimen Index</title>
+<style>
+  @font-face {
+    font-family: "FD Bungee";
+    src: url("../../fonts/Bungee-Regular.ttf") format("truetype");
+    font-display: swap;
+  }
+  @font-face {
+    font-family: "FD Inter";
+    src: url("../../fonts/Inter-400.ttf") format("truetype");
+    font-weight: 400;
+    font-display: swap;
+  }
+  @font-face {
+    font-family: "FD Inter";
+    src: url("../../fonts/Inter-700.ttf") format("truetype");
+    font-weight: 700;
+    font-display: swap;
+  }
+
+  :root {
+    --stage: #060708;
+    --surface: #0c0e11;
+    --surface-2: #12151a;
+    --panel: #0f1216;
+    --panel-2: #161a20;
+    --glass: rgba(255, 255, 255, 0.045);
+    --glass-hover: rgba(255, 255, 255, 0.075);
+    --line: rgba(255, 255, 255, 0.075);
+    --line-strong: rgba(255, 255, 255, 0.14);
+    --ink: #f2ede3;
+    --ink-soft: #c9c3b8;
+    --muted: #8c8b86;
+    --dim: #5d5e5d;
+    --accent: #ff6b43;
+    --accent-2: #ffb078;
+    --accent-soft: rgba(255, 107, 67, 0.12);
+    --accent-glow: rgba(255, 107, 67, 0.28);
+    --good: #8fe3b0;
+    --good-soft: rgba(143, 227, 176, 0.10);
+    --warn: #f0c674;
+    --glow: 255, 138, 92;
+    --shadow: 0 44px 120px rgba(0, 0, 0, 0.62), 0 10px 30px rgba(0, 0, 0, 0.42);
+    --serif: "New York", "Iowan Old Style", "Songti SC", "STSong", Georgia, serif;
+    --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", sans-serif;
+    --mono: "SF Mono", "JetBrains Mono", Menlo, Monaco, monospace;
+  }
+  body.light {
+    --stage: #e7e3da;
+    --surface: #f7f4ed;
+    --surface-2: #efece4;
+    --panel: #fbf9f4;
+    --panel-2: #f1eee6;
+    --glass: rgba(23, 21, 18, 0.045);
+    --glass-hover: rgba(23, 21, 18, 0.075);
+    --line: rgba(23, 21, 18, 0.09);
+    --line-strong: rgba(23, 21, 18, 0.16);
+    --ink: #171512;
+    --ink-soft: #403b34;
+    --muted: #777066;
+    --dim: #a29a8f;
+    --accent: #c9482c;
+    --accent-2: #d98155;
+    --accent-soft: rgba(201, 72, 44, 0.10);
+    --accent-glow: rgba(201, 72, 44, 0.22);
+    --good: #1f8a55;
+    --good-soft: rgba(31, 138, 85, 0.10);
+    --warn: #9a6a12;
+    --glow: 201, 112, 72;
+    --shadow: 0 40px 100px rgba(63, 52, 36, 0.22), 0 10px 28px rgba(63, 52, 36, 0.14);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font-family: var(--sans);
+    color: var(--ink);
+    background:
+      radial-gradient(900px 600px at 12% -10%, rgba(255, 107, 67, 0.10), transparent 60%),
+      radial-gradient(900px 700px at 88% 110%, rgba(112, 140, 255, 0.08), transparent 62%),
+      var(--stage);
+    -webkit-font-smoothing: antialiased;
+    transition: background 0.3s ease, color 0.3s ease;
+  }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  .mono { font-family: var(--mono); }
+  .hidden { display: none !important; }
+
+  .stage {
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    padding: 28px;
+  }
+
+  .app {
+    width: min(1240px, calc(100vw - 48px));
+    height: min(820px, calc(100vh - 48px));
+    min-height: 680px;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border-radius: 24px;
+    border: 1px solid var(--line-strong);
+    background:
+      radial-gradient(800px 420px at 12% 0%, rgba(var(--glow), 0.06), transparent 65%),
+      var(--surface);
+    box-shadow: var(--shadow);
+    transition: background 0.3s ease, border-color 0.3s ease;
+    animation: app-in 0.7s cubic-bezier(.2,.7,.2,1) both;
+  }
+  .app::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 1;
+    opacity: 0.4;
+    background-image: repeating-linear-gradient(
+      115deg,
+      rgba(255,255,255,0.018) 0 1px,
+      transparent 1px 7px
+    );
+    mix-blend-mode: soft-light;
+  }
+  body.light .app::before { opacity: 0.22; }
+  @keyframes app-in {
+    from { opacity: 0; transform: translateY(10px) scale(0.994); }
+    to { opacity: 1; transform: none; }
+  }
+
+  /* ── Title bar ─────────────────────────────── */
+  .titlebar {
+    position: relative;
+    z-index: 30;
+    flex: 0 0 54px;
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    padding: 0 18px 0 20px;
+    border-bottom: 1px solid var(--line);
+  }
+  .traffic { display: flex; gap: 8px; margin-right: 4px; }
+  .traffic span {
+    width: 11px; height: 11px; border-radius: 50%;
+    background: #ff5f57; border: 1px solid rgba(0,0,0,0.18);
+  }
+  .traffic span:nth-child(2) { background: #febc2e; }
+  .traffic span:nth-child(3) { background: #28c840; }
+  .brand { display: flex; align-items: baseline; gap: 8px; }
+  .brand-mark {
+    font-family: var(--serif);
+    font-size: 22px;
+    font-style: italic;
+    line-height: 1;
+    color: var(--accent);
+    text-shadow: 0 0 22px var(--accent-glow);
+  }
+  .brand-name { font-size: 13px; font-weight: 650; letter-spacing: 0.02em; }
+  .brand-ver { font-family: var(--mono); font-size: 8px; color: var(--dim); letter-spacing: 0.08em; }
+  .nav { display: flex; align-items: center; gap: 4px; margin-left: 12px; }
+  .nav-item {
+    border: 0; background: transparent;
+    padding: 6px 11px; border-radius: 999px;
+    font-size: 11.5px; color: var(--muted);
+    transition: color 0.2s ease, background 0.2s ease;
+  }
+  .nav-item:hover { color: var(--ink); background: var(--glass); }
+  .nav-item.active {
+    color: var(--ink);
+    background: var(--glass);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .title-actions { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+  .icon-btn {
+    width: 30px; height: 30px; border-radius: 50%;
+    border: 1px solid var(--line);
+    background: var(--glass);
+    color: var(--muted);
+    display: grid; place-items: center;
+    transition: all 0.2s ease;
+  }
+  .icon-btn:hover { color: var(--ink); background: var(--glass-hover); }
+  .share-btn {
+    border: 0; border-radius: 999px;
+    padding: 7px 13px;
+    font-size: 11px; font-weight: 650;
+    color: #24100a;
+    background: linear-gradient(180deg, var(--accent-2), var(--accent));
+    box-shadow: 0 4px 18px var(--accent-glow), inset 0 1px 0 rgba(255,255,255,0.35);
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .share-btn:hover { filter: brightness(1.06); transform: translateY(-0.5px); }
+
+  /* ── Workspace split ───────────────────────── */
+  .workspace { flex: 1; min-height: 0; display: flex; position: relative; z-index: 2; }
+  .main-pane { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+
+  .hero {
+    display: flex; align-items: flex-end; justify-content: space-between;
+    gap: 24px;
+    padding: 20px 28px 12px;
+  }
+  .eyebrow {
+    display: flex; align-items: center; gap: 8px;
+    font-family: var(--mono); font-size: 8.5px; letter-spacing: 0.14em;
+    text-transform: uppercase; color: var(--muted);
+  }
+  .eyebrow-dot { width: 3px; height: 3px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+  h1 {
+    margin: 6px 0 0;
+    font-family: var(--serif);
+    font-weight: 600;
+    font-size: 58px;
+    line-height: 0.95;
+    letter-spacing: -0.035em;
+    color: var(--ink);
+  }
+  body.light h1 { font-weight: 700; }
+  .search-wrap {
+    width: 290px; height: 38px;
+    display: flex; align-items: center; gap: 9px;
+    padding: 0 11px 0 13px;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: var(--glass);
+    margin-bottom: 5px;
+    transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+  }
+  .search-wrap:focus-within {
+    border-color: rgba(var(--glow), 0.5);
+    background: var(--glass-hover);
+    box-shadow: 0 0 0 3px rgba(var(--glow), 0.08);
+  }
+  .search-icon { color: var(--muted); font-size: 15px; line-height: 1; }
+  .search-wrap input {
+    flex: 1; min-width: 0; border: 0; outline: 0; background: transparent;
+    font-size: 12px; color: var(--ink);
+  }
+  .search-wrap input::placeholder { color: var(--muted); }
+  kbd {
+    font-family: var(--mono); font-size: 8px; letter-spacing: 0.04em;
+    color: var(--muted);
+    padding: 3px 5px; border-radius: 5px;
+    border: 1px solid var(--line);
+    background: rgba(255,255,255,0.03);
+  }
+
+  .toolbar {
+    position: relative; z-index: 40;
+    display: flex; align-items: center; gap: 9px;
+    min-height: 46px;
+    padding: 0 28px 2px;
+  }
+  .filter-anchor { position: relative; }
+  .filter-btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    border: 1px solid var(--line);
+    background: var(--glass);
+    border-radius: 999px;
+    padding: 6px 11px 6px 10px;
+    font-size: 10.5px; font-weight: 600; color: var(--ink-soft);
+    transition: all 0.2s ease;
+  }
+  .filter-btn:hover { background: var(--glass-hover); color: var(--ink); }
+  .filter-btn.has-filters {
+    color: var(--accent);
+    border-color: rgba(var(--glow), 0.42);
+    background: var(--accent-soft);
+    box-shadow: 0 0 24px rgba(var(--glow), 0.10);
+  }
+  .filter-btn svg { width: 11px; height: 11px; }
+  .badge {
+    font-family: var(--mono); font-size: 8px;
+    padding: 1px 4px; border-radius: 999px;
+    background: rgba(var(--glow), 0.18); color: var(--accent);
+  }
+  .active-chips { display: flex; align-items: center; gap: 6px; max-width: 290px; overflow-x: auto; scrollbar-width: none; }
+  .active-chips::-webkit-scrollbar { display: none; }
+  .active-chip {
+    flex: 0 0 auto;
+    display: inline-flex; align-items: center; gap: 5px;
+    border: 0; cursor: pointer;
+    padding: 4px 8px 4px 9px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 9.5px; font-weight: 600;
+    transition: background 0.2s ease;
+  }
+  .active-chip:hover { background: rgba(var(--glow), 0.18); }
+  .active-chip span:last-child { opacity: 0.65; font-size: 9px; }
+  .ghost-btn {
+    border: 0; background: transparent; color: var(--muted);
+    font-size: 9.5px; padding: 4px 5px; border-radius: 6px;
+  }
+  .ghost-btn:hover { color: var(--accent); }
+  .toolbar-spacer { flex: 1; }
+  .stat {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-family: var(--mono); font-size: 8px; letter-spacing: 0.08em; color: var(--muted);
+  }
+  .stat-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+  .stat-sep { width: 1px; height: 11px; background: var(--line); }
+  .visible-stat { font-family: var(--mono); font-size: 8.5px; color: var(--muted); letter-spacing: 0.03em; }
+
+  /* ── Filter popover ────────────────────────── */
+  .filter-popover {
+    position: absolute; top: calc(100% + 12px); left: 0;
+    width: 430px;
+    padding: 18px;
+    border-radius: 18px;
+    border: 1px solid var(--line-strong);
+    background: color-mix(in srgb, var(--panel) 92%, transparent);
+    backdrop-filter: blur(28px) saturate(1.2);
+    -webkit-backdrop-filter: blur(28px) saturate(1.2);
+    box-shadow: 0 28px 80px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.07);
+    z-index: 80;
+    animation: pop-in 0.18s cubic-bezier(.2,.8,.2,1) both;
+  }
+  body.light .filter-popover { box-shadow: 0 24px 70px rgba(63,52,36,0.22), inset 0 1px 0 rgba(255,255,255,0.8); }
+  @keyframes pop-in {
+    from { opacity: 0; transform: translateY(-4px) scale(0.985); }
+    to { opacity: 1; transform: none; }
+  }
+  .fp-group + .fp-group { margin-top: 14px; }
+  .fp-title {
+    font-family: var(--mono); font-size: 8px; letter-spacing: 0.12em;
+    text-transform: uppercase; color: var(--muted); margin-bottom: 7px;
+  }
+  .fp-options { display: flex; flex-wrap: wrap; gap: 6px; }
+  .fp-chip {
+    border: 1px solid transparent;
+    border-radius: 999px;
+    padding: 4px 9px;
+    font-size: 9.5px;
+    color: var(--muted);
+    background: transparent;
+    display: inline-flex; align-items: center; gap: 5px;
+    transition: all 0.16s ease;
+  }
+  .fp-chip:hover { color: var(--ink); background: var(--glass); }
+  .fp-chip .count { font-family: var(--mono); font-size: 8px; opacity: 0.5; }
+  .fp-chip.on {
+    color: var(--accent);
+    background: var(--accent-soft);
+    border-color: rgba(var(--glow), 0.26);
+    font-weight: 600;
+  }
+  .fp-chip.on .count { opacity: 0.8; }
+  .fp-foot {
+    margin-top: 16px; padding-top: 14px;
+    border-top: 1px solid var(--line);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .fp-hint { font-family: var(--mono); font-size: 8px; color: var(--dim); letter-spacing: 0.05em; }
+  .fp-reset { border: 0; background: transparent; color: var(--accent); font-size: 9.5px; font-weight: 600; padding: 4px 5px; }
+
+  /* ── Font list ─────────────────────────────── */
+  .list-wrap { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 0 10px; scrollbar-color: rgba(var(--glow),0.28) transparent; scrollbar-width: thin; }
+  .list-wrap::-webkit-scrollbar { width: 6px; }
+  .list-wrap::-webkit-scrollbar-thumb { background: rgba(var(--glow),0.24); border-radius: 999px; }
+  .font-row {
+    position: relative;
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr) 104px auto;
+    align-items: center;
+    gap: 12px;
+    min-height: 78px;
+    padding: 10px 28px;
+    border-bottom: 1px solid var(--line);
+    cursor: pointer;
+    transition: background 0.18s ease, padding 0.18s ease;
+    outline: none;
+  }
+  .font-row:hover { background: rgba(255,255,255,0.028); }
+  body.light .font-row:hover { background: rgba(23,21,18,0.025); }
+  .font-row.selected {
+    background:
+      linear-gradient(90deg, rgba(var(--glow), 0.11), transparent 55%),
+      rgba(255,255,255,0.032);
+  }
+  body.light .font-row.selected { background: linear-gradient(90deg, rgba(var(--glow), 0.09), transparent 55%), rgba(23,21,18,0.03); }
+  .font-row.selected::before {
+    content: "";
+    position: absolute; left: 0; top: 14px; bottom: 14px;
+    width: 2px; border-radius: 2px;
+    background: var(--accent);
+    box-shadow: 0 0 14px var(--accent);
+  }
+  .font-row:focus-visible { box-shadow: inset 0 0 0 1.5px var(--accent); }
+  .row-index {
+    font-family: var(--mono); font-size: 9px; color: var(--dim);
+    letter-spacing: 0.04em;
+    transition: color 0.18s ease;
+  }
+  .font-row.selected .row-index, .font-row:hover .row-index { color: var(--accent); }
+  .row-main { min-width: 0; }
+  .row-specimen {
+    font-size: 31px;
+    line-height: 1.1;
+    letter-spacing: -0.015em;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    color: var(--ink);
+    transition: transform 0.22s cubic-bezier(.2,.8,.2,1);
+    transform-origin: left center;
+  }
+  .font-row:hover .row-specimen { transform: translateX(2px); }
+  .row-meta {
+    display: flex; align-items: center; gap: 7px;
+    margin-top: 4px;
+    font-size: 9px; color: var(--muted);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .row-meta .tag {
+    color: var(--accent);
+    opacity: 0.88;
+  }
+  .row-meta .dot-sep { width: 2px; height: 2px; border-radius: 50%; background: var(--dim); flex: 0 0 auto; }
+  .row-license { display: flex; justify-content: flex-start; }
+  .license-pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 8.5px; font-weight: 600;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+  }
+  .license-pill.allowed { color: var(--good); background: var(--good-soft); }
+  .license-pill.unknown { color: var(--warn); background: rgba(240, 198, 116, 0.09); }
+  .license-pill.denied { color: var(--accent); background: var(--accent-soft); }
+  .license-dot { width: 4px; height: 4px; border-radius: 50%; background: currentColor; box-shadow: 0 0 7px currentColor; }
+  .row-actions { display: flex; align-items: center; gap: 7px; }
+  .mini-btn {
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    border-radius: 999px;
+    padding: 4px 7px;
+    font-size: 9px;
+    transition: all 0.16s ease;
+    line-height: 1;
+  }
+  .ai-btn { color: var(--accent); background: var(--accent-soft); }
+  .ai-btn:hover { background: rgba(var(--glow), 0.19); }
+  .more-btn { font-family: var(--mono); letter-spacing: 0.02em; font-size: 11px; }
+  .more-btn:hover { color: var(--ink); background: var(--glass); }
+  .switch {
+    position: relative;
+    width: 36px; height: 20px;
+    border-radius: 999px;
+    border: 1px solid var(--line-strong);
+    background: rgba(255,255,255,0.03);
+    padding: 0;
+    transition: background 0.22s ease, border-color 0.22s ease, box-shadow 0.25s ease;
+    flex: 0 0 auto;
+  }
+  body.light .switch:not(.on) { background: rgba(23,21,18,0.05); }
+  .switch .switch-thumb {
+    position: absolute; top: 2px; left: 2px;
+    width: 14px; height: 14px; border-radius: 50%;
+    background: var(--muted);
+    transition: transform 0.24s cubic-bezier(.3,1.4,.4,1), background 0.2s ease, box-shadow 0.2s ease;
+  }
+  .switch.on {
+    background: linear-gradient(180deg, var(--accent), #e6522c);
+    border-color: rgba(255,255,255,0.16);
+    box-shadow: 0 0 16px var(--accent-glow), inset 0 1px 0 rgba(255,255,255,0.25);
+  }
+  .switch.on .switch-thumb {
+    transform: translateX(16px);
+    background: #fff7ee;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.28);
+  }
+  .switch:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
+  .empty-state {
+    padding: 80px 28px;
+    text-align: center; color: var(--muted);
+  }
+  .empty-state strong { display: block; font-family: var(--serif); font-size: 26px; color: var(--ink); margin-bottom: 10px; }
+
+  /* ── Inspector ─────────────────────────────── */
+  .inspector {
+    flex: 0 0 336px;
+    width: 336px;
+    border-left: 1px solid var(--line);
+    background:
+      radial-gradient(360px 260px at 70% 0%, rgba(var(--glow), 0.09), transparent 70%),
+      var(--panel);
+    display: flex; flex-direction: column;
+    padding: 20px 22px 18px;
+    overflow-y: auto;
+    scrollbar-width: none;
+    transition: background 0.3s ease;
+  }
+  .inspector::-webkit-scrollbar { display: none; }
+  .insp-head {
+    display: flex; align-items: center; justify-content: space-between;
+    font-family: var(--mono); font-size: 8px; letter-spacing: 0.13em; color: var(--muted);
+  }
+  .insp-head .dot-title { display: inline-flex; align-items: center; gap: 6px; }
+  .insp-head .dot-title::before { content: ""; width: 4px; height: 4px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+  .insp-name {
+    margin-top: 12px;
+    font-size: 25px; line-height: 1.15; font-weight: 600; letter-spacing: -0.02em;
+    color: var(--ink);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .insp-sub { margin-top: 4px; font-family: var(--mono); font-size: 8.5px; color: var(--muted); letter-spacing: 0.03em; }
+
+  .specimen-stage {
+    position: relative;
+    margin-top: 16px;
+    height: 172px;
+    border-radius: 14px;
+    border: 1px solid var(--line);
+    background:
+      radial-gradient(260px 180px at 22% 28%, rgba(var(--glow), 0.15), transparent 68%),
+      linear-gradient(160deg, rgba(255,255,255,0.045), rgba(255,255,255,0.01));
+    overflow: hidden;
+    padding: 14px 16px;
+    display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .specimen-stage::before,
+  .specimen-stage::after {
+    content: ""; position: absolute; width: 9px; height: 9px; opacity: 0.45;
+    border-color: rgba(var(--glow), 0.8); border-style: solid;
+  }
+  .specimen-stage::before { top: 9px; left: 9px; border-width: 1px 0 0 1px; }
+  .specimen-stage::after { bottom: 9px; right: 9px; border-width: 0 1px 1px 0; }
+  .stage-grid {
+    position: absolute; inset: 0; pointer-events: none; opacity: 0.55;
+    background-image: linear-gradient(to bottom, transparent 49.5%, var(--line) 49.5%, var(--line) 50.5%, transparent 50.5%);
+  }
+  .stage-meta {
+    position: relative; z-index: 1;
+    display: flex; justify-content: space-between;
+    font-family: var(--mono); font-size: 7.5px; letter-spacing: 0.1em; color: var(--muted);
+  }
+  .stage-glyph {
+    position: relative; z-index: 1;
+    align-self: flex-start;
+    max-width: 100%;
+    font-size: 64px;
+    line-height: 1;
+    letter-spacing: -0.03em;
+    color: var(--ink);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    transition: font-weight 0.2s ease;
+  }
+  .stage-glyph.latin { font-size: 52px; letter-spacing: -0.04em; }
+  .stage-glyph.long { font-size: 42px; }
+
+  .field-block { margin-top: 16px; }
+  .field-label {
+    display: flex; justify-content: space-between; align-items: center;
+    font-family: var(--mono); font-size: 8px; letter-spacing: 0.12em; color: var(--muted);
+    margin-bottom: 8px;
+  }
+  .field-label .value { color: var(--ink-soft); letter-spacing: 0.05em; }
+  .weight-rail { display: flex; flex-wrap: wrap; gap: 5px; }
+  .weight-btn {
+    border: 1px solid transparent;
+    background: var(--glass);
+    color: var(--muted);
+    font-family: var(--mono); font-size: 8.5px;
+    padding: 4px 7px;
+    border-radius: 7px;
+    transition: all 0.16s ease;
+  }
+  .weight-btn:hover { color: var(--ink); background: var(--glass-hover); }
+  .weight-btn.on {
+    color: var(--accent);
+    background: var(--accent-soft);
+    border-color: rgba(var(--glow), 0.28);
+  }
+  .preview-input-wrap {
+    display: flex; align-items: center;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--glass);
+    padding: 0 10px;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  }
+  .preview-input-wrap:focus-within { border-color: rgba(var(--glow), 0.5); box-shadow: 0 0 0 3px rgba(var(--glow), 0.07); }
+  .preview-input-wrap input {
+    width: 100%; height: 32px; border: 0; outline: 0; background: transparent;
+    font-size: 11px; color: var(--ink);
+  }
+  .preview-input-wrap input::placeholder { color: var(--muted); }
+
+  .meta-grid {
+    margin-top: 16px;
+    border-top: 1px solid var(--line);
+  }
+  .meta-row {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 14px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line);
+    font-size: 10px;
+  }
+  .meta-row .k {
+    font-family: var(--mono); font-size: 7.5px; letter-spacing: 0.1em;
+    text-transform: uppercase; color: var(--muted);
+    flex: 0 0 auto;
+  }
+  .meta-row .v { color: var(--ink-soft); text-align: right; white-space: nowrap; }
+  .meta-row .v.accent { color: var(--accent); }
+
+  .insp-actions { margin-top: auto; padding-top: 18px; }
+  .primary-action {
+    width: 100%;
+    height: 38px;
+    border-radius: 11px;
+    border: 1px solid rgba(var(--glow), 0.35);
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 11px; font-weight: 650;
+    display: flex; align-items: center; justify-content: center; gap: 7px;
+    transition: all 0.2s ease;
+  }
+  .primary-action:hover { background: rgba(var(--glow), 0.17); box-shadow: 0 0 26px rgba(var(--glow), 0.12); }
+  .primary-action.on {
+    color: #24100a;
+    border-color: transparent;
+    background: linear-gradient(180deg, var(--accent-2), var(--accent));
+    box-shadow: 0 8px 26px var(--accent-glow), inset 0 1px 0 rgba(255,255,255,0.35);
+  }
+  .secondary-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 8px; }
+  .ghost-action {
+    height: 30px; border-radius: 9px;
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--muted);
+    font-size: 9.5px;
+    transition: all 0.16s ease;
+  }
+  .ghost-action:hover { color: var(--ink); background: var(--glass); border-color: var(--line-strong); }
+
+  /* ── Status bar ────────────────────────────── */
+  .statusbar {
+    position: relative; z-index: 25;
+    flex: 0 0 36px;
+    display: flex; align-items: center; gap: 14px;
+    padding: 0 20px;
+    border-top: 1px solid var(--line);
+    background: color-mix(in srgb, var(--surface) 86%, transparent);
+    font-family: var(--mono); font-size: 8px; letter-spacing: 0.05em; color: var(--muted);
+  }
+  .statusbar .live-dot { width: 4px; height: 4px; border-radius: 50%; background: var(--good); box-shadow: 0 0 8px var(--good); }
+  .statusbar .spacer { flex: 1; }
+  .statusbar .sep { width: 1px; height: 10px; background: var(--line); }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 34px; transform: translate(-50%, 16px);
+    padding: 10px 16px; border-radius: 999px;
+    border: 1px solid var(--line-strong);
+    background: var(--panel-2); color: var(--ink);
+    font-size: 11px;
+    box-shadow: 0 16px 48px rgba(0,0,0,0.45);
+    opacity: 0; pointer-events: none;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+    z-index: 200;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  @media (max-width: 1060px) {
+    .inspector { flex-basis: 290px; width: 290px; padding: 16px; }
+    .search-wrap { width: 220px; }
+    .hero h1 { font-size: 48px; }
+  }
+  @media (max-width: 860px) {
+    .inspector { display: none; }
+    .font-row { grid-template-columns: 34px minmax(0, 1fr) auto; }
+    .row-license { display: none; }
+    .search-wrap { width: 170px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+  }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="app" id="app">
+    <header class="titlebar">
+      <div class="traffic" aria-hidden="true"><span></span><span></span><span></span></div>
+      <div class="brand">
+        <span class="brand-mark">ƒ</span>
+        <span class="brand-name">FontDock</span>
+        <span class="brand-ver">0.1.4</span>
+      </div>
+      <nav class="nav" aria-label="主导航">
+        <button class="nav-item active">字体库</button>
+        <button class="nav-item">接入 AI</button>
+        <button class="nav-item">设置</button>
+      </nav>
+      <div class="title-actions">
+        <button class="icon-btn" id="themeToggle" title="切换明暗" aria-label="切换明暗">◐</button>
+        <button class="share-btn" id="shareBtn">
+          <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M6 8V1m0 0L3.4 3.6M6 1l2.6 2.6M2 7v3a1 1 0 001 1h6a1 1 0 001-1V7" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          分享给朋友
+        </button>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <section class="main-pane">
+        <div class="hero">
+          <div>
+            <div class="eyebrow">
+              <span>TYPE SPECIMEN INDEX</span>
+              <span class="eyebrow-dot"></span>
+              <span id="libraryCount">19 FAMILIES</span>
+            </div>
+            <h1>字体库</h1>
+          </div>
+          <label class="search-wrap">
+            <span class="search-icon">⌕</span>
+            <input id="search" type="text" placeholder="搜索字体、风格、语言…" autocomplete="off" spellcheck="false">
+            <kbd>⌘ F</kbd>
+          </label>
+        </div>
+
+        <div class="toolbar">
+          <div class="filter-anchor">
+            <button class="filter-btn" id="filterBtn" aria-haspopup="true" aria-expanded="false">
+              <svg viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 3h8M3.5 6h5M5 9h2" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+              筛选
+              <span class="badge hidden" id="filterBadge">0</span>
+            </button>
+            <div class="filter-popover hidden" id="filterPopover" role="dialog" aria-label="筛选条件"></div>
+          </div>
+          <div class="active-chips" id="activeChips"></div>
+          <button class="ghost-btn hidden" id="resetFilters">重置</button>
+          <div class="toolbar-spacer"></div>
+          <div class="stat"><span class="stat-dot"></span><span id="activeStat">07 ACTIVE</span></div>
+          <span class="stat-sep"></span>
+          <span class="visible-stat" id="visibleStat">19 款可见</span>
+        </div>
+
+        <div class="list-wrap" id="listWrap">
+          <div id="list"></div>
+        </div>
+      </section>
+
+      <aside class="inspector" id="inspector" aria-label="字体详情"></aside>
+    </div>
+
+    <footer class="statusbar">
+      <span class="live-dot"></span>
+      <span>MCP 8 TOOLS · LOCAL · 0 CLOUD</span>
+      <span class="sep"></span>
+      <span>最近调用 1 天前</span>
+      <span class="spacer"></span>
+      <span id="footerHint">点击一行查看标本</span>
+    </footer>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+const STYLE_LABELS = {
+  geometric: "几何", humanist: "人文", condensed: "窄体", extended: "宽体",
+  black: "粗黑", rounded: "圆体", slab: "粗衬线", didone: "现代衬线",
+  retro: "复古", funny: "卡通", tech: "科技", elegant: "优雅"
+};
+const CATEGORY_LABELS = { sans: "无衬线", serif: "衬线", mono: "等宽", script: "手写", display: "展示", other: "其他" };
+const LANGUAGE_LABELS = { zh: "中文", "zh-hant": "繁体", latin: "西文", ja: "日文", ko: "韩文" };
+const LICENSE_LABELS = { allowed: "可商用", unknown: "未知", denied: "不可商用" };
+const TINTS = { sans: "255, 138, 92", serif: "246, 198, 120", display: "180, 170, 255", script: "255, 170, 190", mono: "122, 214, 196" };
+
+const FONTS = [
+  { id: "alibaba", name: "阿里巴巴普惠体 3.0", sub: "Alibaba PuHuiTi 3.0", css: '"Alibaba PuHuiTi 3.0", "PingFang SC", sans-serif', category: "sans", languages: ["zh", "latin"], styles: ["humanist", "tech"], weights: [250,300,400,500,600,700,800,900,1000], glyphs: 9728, files: 10, license: "allowed", active: true, tags: ["正文", "中文"] },
+  { id: "bungee", name: "Bungee", sub: "Latin display", css: '"FD Bungee", "Bungee", Impact, sans-serif', category: "display", languages: ["latin"], styles: ["black", "retro"], weights: [400], glyphs: 1063, files: 1, license: "allowed", active: true, tags: ["标题", "西文"] },
+  { id: "dohyeon", name: "Do Hyeon", sub: "Korean · Latin", css: '"Do Hyeon", "Apple SD Gothic Neo", sans-serif', category: "sans", languages: ["ko", "latin"], styles: ["rounded"], weights: [400], glyphs: 3094, files: 1, license: "allowed", active: false, tags: ["韩文", "标题"] },
+  { id: "glow", name: "未来荧黑", sub: "Glow Sans SC", css: '"Glow Sans SC", "PingFang SC", sans-serif', category: "sans", languages: ["zh", "latin"], styles: ["geometric", "tech"], weights: [700], glyphs: 32094, files: 1, license: "allowed", active: true, tags: ["中文", "未来感"] },
+  { id: "gowun", name: "Gowun Batang", sub: "Korean · Latin serif", css: '"Gowun Batang", "Songti SC", Baskerville, serif', category: "serif", languages: ["ko", "latin"], styles: ["humanist", "elegant"], weights: [400], glyphs: 12550, files: 1, license: "allowed", active: false, tags: ["宋体", "正文"] },
+  { id: "harmony", name: "HarmonyOS Sans SC", sub: "华为鸿蒙字体", css: '"HarmonyOS Sans SC", "PingFang SC", sans-serif', category: "sans", languages: ["zh", "latin"], styles: ["humanist"], weights: [250,300,400,500,700,900], glyphs: 29221, files: 6, license: "allowed", active: true, tags: ["中文", "系统"] },
+  { id: "honor", name: "HONOR Sans CN", sub: "荣耀字体", css: '"HONOR Sans CN", "PingFang SC", sans-serif', category: "display", languages: ["zh", "latin"], styles: ["extended", "tech"], weights: [100,200,300,400,500,600,700,800,900], glyphs: 28678, files: 9, license: "unknown", active: false, tags: ["中文", "展示"] },
+  { id: "inter", name: "Inter", sub: "UI sans · OFL", css: '"FD Inter", "Inter", "Avenir Next", sans-serif', category: "sans", languages: ["latin"], styles: ["humanist"], weights: [400], glyphs: 518, files: 1, license: "allowed", active: false, tags: ["UI", "西文"] },
+  { id: "klee", name: "Klee One", sub: "Japanese handwriting", css: '"Klee One", "Hiragino Maru Gothic ProN", "PingFang SC", serif', category: "script", languages: ["ja", "latin"], styles: ["humanist", "elegant", "retro"], weights: [400], glyphs: 15450, files: 1, license: "allowed", active: false, tags: ["日文", "手写"] },
+  { id: "lxgw", name: "霞鹜文楷", sub: "LXGW WenKai", css: '"LXGW WenKai", "Kaiti SC", "STKaiti", serif', category: "serif", languages: ["zh", "zh-hant"], styles: ["humanist", "elegant"], weights: [400], glyphs: 47336, files: 1, license: "allowed", active: false, tags: ["中文", "楷体"] },
+  { id: "misans", name: "MiSans", sub: "小米字体", css: '"MiSans", "PingFang SC", sans-serif', category: "sans", languages: ["zh", "latin"], styles: ["geometric", "tech"], weights: [150,200,250,305,330,380,450,520,630,700], glyphs: 29601, files: 10, license: "unknown", active: false, tags: ["中文", "系统"] },
+  { id: "oplus", name: "OPlus Sans 3.0", sub: "OPPO Sans", css: '"OPlusSans 3.0", "PingFang SC", sans-serif', category: "sans", languages: ["zh", "latin"], styles: ["geometric"], weights: [200,300,400,500,700], glyphs: 28783, files: 5, license: "unknown", active: false, tags: ["中文", "系统"] },
+  { id: "playfair", name: "Playfair Display", sub: "High contrast didone", css: '"Playfair Display", "Didot", "Bodoni 72", Baskerville, serif', category: "display", languages: ["latin"], styles: ["didone", "elegant"], weights: [400], glyphs: 1103, files: 1, license: "allowed", active: false, tags: ["标题", "衬线"] },
+  { id: "smiley", name: "得意黑", sub: "Smiley Sans", css: '"Smiley Sans", "PingFang SC", sans-serif', category: "display", languages: ["zh", "latin"], styles: ["condensed", "retro", "funny"], weights: [400], glyphs: 9497, files: 1, license: "allowed", active: false, tags: ["中文", "标题"] },
+  { id: "sourcehan", name: "思源黑体", sub: "Source Han Sans CN", css: '"Source Han Sans CN", "PingFang SC", sans-serif', category: "sans", languages: ["zh", "ja", "ko"], styles: ["humanist"], weights: [250,300,350,400,500,700,900], glyphs: 31036, files: 7, license: "allowed", active: false, tags: ["中文", "正文"] },
+  { id: "sourcehanserif", name: "思源宋体", sub: "Source Han Serif CN", css: '"Source Han Serif CN", "Songti SC", "STSong", serif', category: "serif", languages: ["zh", "ja", "ko"], styles: ["slab", "elegant"], weights: [250,300,400,500,600,700,900], glyphs: 31058, files: 7, license: "allowed", active: false, tags: ["中文", "正文"] },
+  { id: "grotesk", name: "Space Grotesk", sub: "Latin geometric", css: '"Space Grotesk", "FD Inter", "Avenir Next", sans-serif', category: "sans", languages: ["latin"], styles: ["geometric"], weights: [300], glyphs: 1001, files: 1, license: "allowed", active: false, tags: ["西文", "标题"] },
+  { id: "vivo", name: "vivo Sans", sub: "vivo 系统字体", css: '"vivo Sans", "PingFang SC", sans-serif', category: "sans", languages: ["zh", "latin"], styles: ["humanist"], weights: [100,200,300,400,500,550,650,750,850], glyphs: 29572, files: 9, license: "unknown", active: false, tags: ["中文", "系统"] },
+  { id: "zen", name: "Zen Maru Gothic", sub: "Japanese rounded", css: '"Zen Maru Gothic", "Hiragino Maru Gothic ProN", "PingFang SC", sans-serif', category: "sans", languages: ["ja", "latin"], styles: ["rounded"], weights: [400], glyphs: 7864, files: 1, license: "allowed", active: false, tags: ["日文", "圆体"] }
+];
+FONTS.forEach((f, i) => { f.index = i; f.tint = TINTS[f.category] || TINTS.sans; });
+
+const state = {
+  selectedId: "glow",
+  previewText: "",
+  weightByFont: {},
+  filters: { languages: new Set(), category: "all", styles: new Set(), status: "all", license: "all" },
+  search: ""
+};
+
+const $ = (sel) => document.querySelector(sel);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const selectedFont = () => FONTS.find((f) => f.id === state.selectedId) || FONTS[0];
+
+function weightFor(font) {
+  if (state.weightByFont[font.id] != null) return state.weightByFont[font.id];
+  return font.weights.reduce((best, w) => Math.abs(w - 400) < Math.abs(best - 400) ? w : best, font.weights[0]);
+}
+
+function visibleFonts() {
+  const q = state.search.trim().toLowerCase();
+  const f = state.filters;
+  return FONTS.filter((font) => {
+    if (q && !`${font.name} ${font.sub} ${font.tags.join(" ")}`.toLowerCase().includes(q)) return false;
+    if (f.languages.size && ![...f.languages].some((l) => font.languages.includes(l))) return false;
+    if (f.category !== "all" && font.category !== f.category) return false;
+    if (f.styles.size && ![...f.styles].some((s) => font.styles.includes(s))) return false;
+    if (f.status === "active" && !font.active) return false;
+    if (f.status === "inactive" && font.active) return false;
+    if (f.status === "untagged" && font.tags.length) return false;
+    if (f.license !== "all" && font.license !== f.license) return false;
+    return true;
+  });
+}
+
+function optionCounts() {
+  const counts = { language: {}, category: {}, style: {}, status: {}, license: {} };
+  for (const f of FONTS) {
+    f.languages.forEach((l) => counts.language[l] = (counts.language[l] || 0) + 1);
+    counts.category[f.category] = (counts.category[f.category] || 0) + 1;
+    f.styles.forEach((s) => counts.style[s] = (counts.style[s] || 0) + 1);
+    counts.status[f.active ? "active" : "inactive"] = (counts.status[f.active ? "active" : "inactive"] || 0) + 1;
+    if (!f.tags.length) counts.status.untagged = (counts.status.untagged || 0) + 1;
+    counts.license[f.license] = (counts.license[f.license] || 0) + 1;
+  }
+  return counts;
+}
+
+function activeFilterCount() {
+  const f = state.filters;
+  return f.languages.size + f.styles.size + (f.category !== "all" ? 1 : 0) + (f.status !== "all" ? 1 : 0) + (f.license !== "all" ? 1 : 0);
+}
+
+function renderFilterPopover() {
+  const c = optionCounts();
+  const f = state.filters;
+  const langOrder = ["zh", "zh-hant", "latin", "ja", "ko"];
+  const statusOptions = [["all", "全部", FONTS.length], ["active", "已激活", c.status.active || 0], ["inactive", "未激活", c.status.inactive || 0], ["untagged", "未标注", c.status.untagged || 0]];
+  const categoryOptions = [["all", "全部", FONTS.length], ...["sans","serif","mono","script","display","other"].map((k) => [k, CATEGORY_LABELS[k], c.category[k] || 0])];
+  const styleOrder = ["geometric","humanist","condensed","extended","black","rounded","slab","didone","retro","funny","tech","elegant"];
+  const licenseOptions = [["all", "全部", FONTS.length], ...["allowed","unknown","denied"].map((k) => [k, LICENSE_LABELS[k], c.license[k] || 0])];
+
+  const group = (title, items, groupKey, isMulti, isOn) => {
+    const visible = items.filter(([k, , n]) => n > 0 || (groupKey === "language" ? f.languages.has(k) : isOn(k)));
+    return `<div class="fp-group">
+      <div class="fp-title">${title}</div>
+      <div class="fp-options">
+        ${visible.map(([k, label, n]) => `<button class="fp-chip ${isOn(k) ? "on" : ""}" data-group="${groupKey}" data-value="${k}" data-multi="${isMulti}">${label}<span class="count">${n}</span></button>`).join("")}
+      </div>
+    </div>`;
+  };
+
+  $("#filterPopover").innerHTML =
+    group("语言 LANGUAGE", [["all", "全部", FONTS.length], ...langOrder.map((k) => [k, LANGUAGE_LABELS[k], c.language[k] || 0])], "language", true, (k) => k === "all" ? f.languages.size === 0 : f.languages.has(k)) +
+    group("结构 STRUCTURE", categoryOptions, "category", false, (k) => f.category === k) +
+    group("风格 STYLE", styleOrder.map((k) => [k, STYLE_LABELS[k], c.style[k] || 0]), "style", true, (k) => f.styles.has(k)) +
+    group("状态 STATUS", statusOptions, "status", false, (k) => f.status === k) +
+    group("商用 LICENSE", licenseOptions, "license", false, (k) => f.license === k) +
+    `<div class="fp-foot"><span class="fp-hint">计数基于全量字体库</span><button class="fp-reset" id="popReset">重置筛选</button></div>`;
+}
+
+function renderActiveChips() {
+  const f = state.filters;
+  const chips = [];
+  for (const l of ["zh","zh-hant","latin","ja","ko"]) if (f.languages.has(l)) chips.push([LANGUAGE_LABELS[l], () => f.languages.delete(l)]);
+  if (f.category !== "all") chips.push([CATEGORY_LABELS[f.category], () => f.category = "all"]);
+  for (const s of Object.keys(STYLE_LABELS)) if (f.styles.has(s)) chips.push([STYLE_LABELS[s], () => f.styles.delete(s)]);
+  if (f.status !== "all") chips.push([{ active: "已激活", inactive: "未激活", untagged: "未标注" }[f.status], () => f.status = "all"]);
+  if (f.license !== "all") chips.push([LICENSE_LABELS[f.license], () => f.license = "all"]);
+  const el = $("#activeChips");
+  el.innerHTML = chips.map(([label, fn], i) => `<button class="active-chip" data-chip="${i}">${esc(label)}<span>×</span></button>`).join("");
+  el.querySelectorAll(".active-chip").forEach((btn, i) => btn.addEventListener("click", () => { chips[i][1](); renderAll(); }));
+  const has = activeFilterCount() > 0;
+  $("#filterBadge").textContent = activeFilterCount();
+  $("#filterBadge").classList.toggle("hidden", !has);
+  $("#filterBtn").classList.toggle("has-filters", has);
+  $("#resetFilters").classList.toggle("hidden", !has && !state.search);
+}
+
+function renderList() {
+  const list = visibleFonts();
+  const preview = state.previewText.trim();
+  const wrap = $("#list");
+  if (!list.length) {
+    wrap.innerHTML = `<div class="empty-state"><strong>这个筛选下没有字体</strong><span>调整筛选或搜索条件</span></div>`;
+  } else {
+    wrap.innerHTML = list.map((f, i) => {
+      const sample = preview || f.name;
+      const meta = [
+        `<span>${CATEGORY_LABELS[f.category] || f.category}</span>`,
+        `<span class="dot-sep"></span>`,
+        `<span>${f.weights.length > 1 ? f.weights.length + " WEIGHTS" : f.weights[0]}</span>`,
+        ...f.tags.slice(0, 2).flatMap((t) => [`<span class="dot-sep"></span>`, `<span class="tag">${esc(t)}</span>`])
+      ].join("");
+      const longClass = sample.length > 12 ? " long" : "";
+      return `<div class="font-row ${f.id === state.selectedId ? "selected" : ""}" data-id="${f.id}" tabindex="0" role="button" aria-label="${esc(f.name)}">
+        <div class="row-index">${String(f.index + 1).padStart(2, "0")}</div>
+        <div class="row-main">
+          <div class="row-specimen${longClass}" style='font-family:${f.css}'>${esc(sample)}</div>
+          <div class="row-meta">${meta}</div>
+        </div>
+        <div class="row-license"><span class="license-pill ${f.license}"><span class="license-dot"></span>${LICENSE_LABELS[f.license]}</span></div>
+        <div class="row-actions">
+          <button class="mini-btn ai-btn" data-action="ai" title="复制给 AI">✦ AI</button>
+          <button class="mini-btn more-btn" data-action="more" title="更多">···</button>
+          <button class="switch ${f.active ? "on" : ""}" role="switch" aria-checked="${f.active}" aria-label="切换 ${esc(f.name)}" data-action="toggle"><span class="switch-thumb"></span></button>
+        </div>
+      </div>`;
+    }).join("");
+  }
+  $("#visibleStat").textContent = `${list.length} 款可见`;
+  $("#footerHint").textContent = list.length ? `点击一行查看标本 · ${list.length} VISIBLE` : "无匹配字体";
+  bindRowEvents();
+}
+
+function renderInspector() {
+  const f = selectedFont();
+  const preview = state.previewText.trim();
+  const sample = preview || f.name;
+  const w = weightFor(f);
+  const stageClasses = ["stage-glyph", sample.length > 12 ? "long" : "", /[A-Za-z]/.test(sample) && !/[\u4e00-\u9fff]/.test(sample) ? "latin" : ""].join(" ");
+  const langText = f.languages.map((l) => LANGUAGE_LABELS[l] || l).join(" · ");
+  const metaRows = [
+    ["LICENSE", `<span class="license-pill ${f.license}"><span class="license-dot"></span>${LICENSE_LABELS[f.license]}</span>`],
+    ["CATEGORY", `${CATEGORY_LABELS[f.category] || f.category}`],
+    ["LANGUAGE", langText],
+    ["GLYPHS", f.glyphs.toLocaleString("en-US")],
+    ["FILES", `${f.files} FILE${f.files > 1 ? "S" : ""}`],
+    ["STYLES", f.styles.map((s) => STYLE_LABELS[s] || s).join(" · ") || "—"]
+  ];
+  $("#inspector").innerHTML = `
+    <div class="insp-head">
+      <span class="dot-title">SELECTED</span>
+      <span>${String(f.index + 1).padStart(2, "0")} / ${FONTS.length}</span>
+    </div>
+    <div class="insp-name" style='font-family:${f.css}'>${esc(f.name)}</div>
+    <div class="insp-sub">${esc(f.sub)} · ${CATEGORY_LABELS[f.category] || f.category}</div>
+    <div class="specimen-stage">
+      <div class="stage-grid"></div>
+      <div class="stage-meta"><span>LIVE SPECIMEN</span><span>WEIGHT ${w}</span></div>
+      <div class="${stageClasses}" style='font-family:${f.css}; font-weight:${w}'>${esc(sample)}</div>
+      <div class="stage-meta"><span>EM 1000</span><span>${f.glyphs.toLocaleString("en-US")} GLYPHS</span></div>
+    </div>
+    <div class="field-block">
+      <div class="field-label"><span>WEIGHTS</span><span class="value">${w}</span></div>
+      <div class="weight-rail">
+        ${f.weights.map((weight) => `<button class="weight-btn ${weight === w ? "on" : ""}" data-weight="${weight}">${weight}</button>`).join("")}
+      </div>
+    </div>
+    <div class="field-block">
+      <div class="field-label"><span>SPECIMEN TEXT</span><span class="value">实时</span></div>
+      <label class="preview-input-wrap">
+        <input id="previewText" type="text" placeholder="输入文字，实时看效果…" value="${esc(state.previewText)}">
+      </label>
+    </div>
+    <div class="meta-grid">
+      ${metaRows.map(([k, v]) => `<div class="meta-row"><span class="k">${k}</span><span class="v ${k === "LICENSE" ? "" : ""}">${v}</span></div>`).join("")}
+    </div>
+    <div class="insp-actions">
+      <button class="primary-action ${f.active ? "on" : ""}" id="inspToggle">
+        <span>${f.active ? "●" : "○"}</span>${f.active ? "已激活 · 点击停用" : "激活字体"}
+      </button>
+      <div class="secondary-actions">
+        <button class="ghost-action" id="copyAI">复制给 AI</button>
+        <button class="ghost-action" id="revealFont">在 Finder 中显示</button>
+      </div>
+    </div>`;
+
+  $("#inspector").style.setProperty("--glow", f.tint);
+  $("#app").style.setProperty("--glow", f.tint);
+  const input = $("#previewText");
+  if (input) {
+    input.addEventListener("input", (e) => {
+      state.previewText = e.target.value;
+      renderList();
+      // re-render inspector stage but keep input focus and caret
+      const pos = e.target.selectionStart;
+      const f2 = selectedFont();
+      const w2 = weightFor(f2);
+      const sample2 = state.previewText.trim() || f2.name;
+      const glyph = document.querySelector(".stage-glyph");
+      if (glyph) {
+        glyph.textContent = sample2;
+        glyph.style.fontFamily = f2.css;
+        glyph.style.fontWeight = w2;
+        glyph.className = ["stage-glyph", sample2.length > 12 ? "long" : "", /[A-Za-z]/.test(sample2) && !/[\u4e00-\u9fff]/.test(sample2) ? "latin" : ""].join(" ");
+      }
+      const inp = $("#previewText");
+      if (inp) { inp.focus(); inp.setSelectionRange(pos, pos); }
+    });
+  }
+  bindInspectorEvents();
+}
+
+function updateStats() {
+  const active = FONTS.filter((f) => f.active).length;
+  $("#activeStat").textContent = `${String(active).padStart(2, "0")} ACTIVE`;
+  $("#libraryCount").textContent = `${FONTS.length} FAMILIES`;
+}
+
+function renderAll() {
+  renderFilterPopover();
+  renderActiveChips();
+  renderList();
+  renderInspector();
+  updateStats();
+}
+
+function selectFont(id) {
+  state.selectedId = id;
+  renderAll();
+}
+
+function clampWeight(font, weight) {
+  state.weightByFont[font.id] = weight;
+}
+
+function toggleActive(id, event) {
+  if (event) { event.stopPropagation(); }
+  const f = FONTS.find((x) => x.id === id);
+  if (!f) return;
+  f.active = !f.active;
+  renderAll();
+  toast(`${f.active ? "已激活" : "已停用"} · ${f.name}`);
+}
+
+function bindRowEvents() {
+  document.querySelectorAll(".font-row").forEach((row) => {
+    const id = row.dataset.id;
+    row.addEventListener("click", (e) => {
+      if (e.target.closest("[data-action]")) return;
+      selectFont(id);
+    });
+    row.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        if (e.target.closest("[data-action]")) return;
+        e.preventDefault();
+        selectFont(id);
+      }
+    });
+    row.querySelectorAll("[data-action]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const action = btn.dataset.action;
+        const f = FONTS.find((x) => x.id === id);
+        if (action === "toggle") toggleActive(id, e);
+        if (action === "ai") { toast(`已复制 ${f ? f.name : ""} 的字体说明（给 AI）`); }
+        if (action === "more") { toast("打开行菜单：在 Finder 中显示 / 删除字体…"); }
+      });
+    });
+  });
+}
+
+function bindInspectorEvents() {
+  const f = selectedFont();
+  document.querySelectorAll(".weight-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      clampWeight(f, Number(btn.dataset.weight));
+      renderInspector();
+    });
+  });
+  const toggle = $("#inspToggle");
+  if (toggle) toggle.addEventListener("click", (e) => toggleActive(f.id, e));
+  const copy = $("#copyAI");
+  if (copy) copy.addEventListener("click", () => {
+    const cmd = `fontdock path --family "${f.sub.split(" · ")[0]}" --weight ${weightFor(f)} --json`;
+    toast(`已复制字体说明（给 AI）· ${f.name}`);
+  });
+  const reveal = $("#revealFont");
+  if (reveal) reveal.addEventListener("click", () => toast(`在 Finder 中显示 · ${f.name}`));
+}
+
+let toastTimer;
+function toast(text) {
+  const t = $("#toast");
+  t.textContent = text;
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), 2200);
+}
+
+// Filter popover interactions
+$("#filterBtn").addEventListener("click", (e) => {
+  e.stopPropagation();
+  const pop = $("#filterPopover");
+  const open = pop.classList.contains("hidden");
+  pop.classList.toggle("hidden", !open);
+  $("#filterBtn").setAttribute("aria-expanded", String(open));
+});
+$("#filterPopover").addEventListener("click", (e) => {
+  e.stopPropagation();
+  const btn = e.target.closest("[data-group]");
+  if (!btn) {
+    if (e.target.closest("#popReset")) {
+      state.filters = { languages: new Set(), category: "all", styles: new Set(), status: "all", license: "all" };
+      renderAll();
+    }
+    return;
+  }
+  const { group, value, multi } = btn.dataset;
+  const f = state.filters;
+  if (group === "language") {
+    if (value === "all") f.languages.clear();
+    else if (f.languages.has(value)) f.languages.delete(value);
+    else f.languages.add(value);
+  } else if (group === "style") {
+    if (f.styles.has(value)) f.styles.delete(value); else f.styles.add(value);
+  } else if (group === "category") { f.category = value; }
+  else if (group === "status") { f.status = value; }
+  else if (group === "license") { f.license = value; }
+  renderAll();
+});
+document.addEventListener("click", () => {
+  if (!$("#filterPopover").classList.contains("hidden")) {
+    $("#filterPopover").classList.add("hidden");
+    $("#filterBtn").setAttribute("aria-expanded", "false");
+  }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    $("#filterPopover").classList.add("hidden");
+    $("#filterBtn").setAttribute("aria-expanded", "false");
+  }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
+    e.preventDefault();
+    $("#search").focus();
+    $("#search").select();
+  }
+});
+$("#search").addEventListener("input", (e) => {
+  state.search = e.target.value;
+  renderAll();
+});
+$("#resetFilters").addEventListener("click", () => {
+  state.filters = { languages: new Set(), category: "all", styles: new Set(), status: "all", license: "all" };
+  state.search = "";
+  $("#search").value = "";
+  renderAll();
+});
+$("#themeToggle").addEventListener("click", () => {
+  document.body.classList.toggle("light");
+  $("#themeToggle").textContent = document.body.classList.contains("light") ? "◑" : "◐";
+});
+$("#shareBtn").addEventListener("click", () => toast("分享给朋友：已复制安装指令"));
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { state.selectedId = state.selectedId || FONTS[0].id; }
+});
+
+// Initial paint
+renderAll();
+</script>
+</body>
+</html>

@@ -46,7 +46,11 @@ enum StyleDetector {
         }
         let descriptor = (faceIndex >= 0 && faceIndex < descriptors.count) ? descriptors[faceIndex] : descriptors[0]
         let font = CTFontCreateWithFontDescriptor(descriptor, 1000, nil)
+        return detect(font: font)
+    }
 
+    /// 复用已经创建好的 CTFont（1000pt）做风格判断。
+    static func detect(font: CTFont) -> (tags: [String], confidence: String) {
         // 名字：family + full name + style，全部小写。
         let familyName = (CTFontCopyName(font, kCTFontFamilyNameKey) as String? ?? "")
         let fullName = (CTFontCopyName(font, kCTFontFullNameKey) as String? ?? "")

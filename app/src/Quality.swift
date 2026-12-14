@@ -27,10 +27,16 @@ enum FontAuditor {
         let url = URL(fileURLWithPath: path)
         guard let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor],
               faceIndex >= 0, faceIndex < descriptors.count else { return nil }
-        let font = CTFontCreateWithFontDescriptor(descriptors[faceIndex], 16, nil)
+        let font = CTFontCreateWithFontDescriptor(descriptors[faceIndex], 1000, nil)
         let fontData = data ?? (try? Data(contentsOf: url))
-        let bytes = fontData?.count ?? 0
         let openType = fontData.flatMap { OpenTypeParser.parse(data: $0) }
+        return audit(font: font, data: fontData, openType: openType)
+    }
+
+    /// 复用已创建的 CTFont / Data / OpenTypeInfo，避免重复读盘和解析。
+    static func audit(font: CTFont, data: Data?, openType: OpenTypeInfo?) -> FontQuality {
+        let fontData = data
+        let bytes = fontData?.count ?? 0
 
         var checks: [QualityCheck] = []
         var worst = "ok"

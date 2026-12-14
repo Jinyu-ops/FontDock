@@ -10,7 +10,7 @@ final class PopoverPanel: NSPanel {
 /// 浮窗底板：先画一个和内容同色的圆角矩形，再在顶部画三角。
 final class PopoverChromeView: NSView {
     var arrowX: CGFloat = 0
-    var cornerRadius: CGFloat = 12
+    var cornerRadius: CGFloat = 16
     var arrowHeight: CGFloat = 10
     var arrowWidth: CGFloat = 18
 

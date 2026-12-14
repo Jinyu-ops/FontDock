@@ -299,6 +299,91 @@ struct AIBriefMenu: View {
     }
 }
 
+// MARK: - 按需 AppKit 菜单
+
+private final class MenuActionTarget: NSObject {
+    private let handler: () -> Void
+
+    init(_ handler: @escaping () -> Void) {
+        self.handler = handler
+    }
+
+    @objc func invoke() {
+        handler()
+    }
+}
+
+/// 点击时才构造 NSMenu，用完即释放。替代每行常驻的 SwiftUI `Menu`：
+/// 后者在 macOS 26 上每次视图更新都会重建 PlatformItemList 并解析无障碍文案，是卡死热点。
+enum NativeMenu {
+    enum Item {
+        case action(String, () -> Void)
+        case separator
+    }
+
+    static func show(_ items: [Item]) {
+        let menu = NSMenu()
+        var targets: [MenuActionTarget] = []
+        for item in items {
+            switch item {
+            case .separator:
+                menu.addItem(NSMenuItem.separator())
+            case .action(let title, let handler):
+                let target = MenuActionTarget(handler)
+                targets.append(target)
+                let menuItem = NSMenuItem(
+                    title: title,
+                    action: #selector(MenuActionTarget.invoke),
+                    keyEquivalent: ""
+                )
+                menuItem.target = target
+                menu.addItem(menuItem)
+            }
+        }
+        _ = withExtendedLifetime(targets) {
+            menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+        }
+    }
+}
+
+/// 行内「AI」按钮按需弹出的菜单，功能与 SwiftUI 版 AIBriefMenu 一致。
+func showAIBriefMenu(
+    for family: FontFamily,
+    weight: Int? = nil,
+    onEditTags: (() -> Void)? = nil,
+    onEditHint: (() -> Void)? = nil
+) {
+    var items: [NativeMenu.Item] = []
+    if onEditTags != nil || onEditHint != nil {
+        if let onEditTags {
+            items.append(.action(L("编辑标签…", "Edit tags…"), onEditTags))
+        }
+        if let onEditHint {
+            items.append(.action(L("编辑使用说明…", "Edit usage note…"), onEditHint))
+        }
+        items.append(.separator)
+    }
+    items.append(.action(L("复制字体说明（给 AI）", "Copy font notes for AI"), {
+        AIBrief.copy(AIBrief.briefText(family, weight: weight))
+    }))
+    items.append(.action(L("复制 MCP 调用", "Copy MCP call"), {
+        AIBrief.copy(AIBrief.mcpCall(family, weight: weight))
+    }))
+    items.append(.action(L("复制 CSS @font-face", "Copy CSS @font-face"), {
+        AIBrief.copy(AIBrief.css(family, weight: weight))
+    }))
+    items.append(.action(L("复制渲染命令", "Copy render command"), {
+        AIBrief.copy(AIBrief.renderCommand(family, weight: weight))
+    }))
+    items.append(.separator)
+    items.append(.action(L("在 Finder 中显示", "Reveal in Finder"), {
+        if let file = family.representativeFile {
+            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: file.path)])
+        }
+    }))
+    NativeMenu.show(items)
+}
+
 // MARK: - Connect sheet
 
 enum AIConnectTab: String, CaseIterable, Identifiable {
@@ -318,7 +403,6 @@ enum AIConnectTab: String, CaseIterable, Identifiable {
 
 struct AIPageView: View {
     @ObservedObject var store: FontStore
-    @Environment(\.colorScheme) private var colorScheme
 
     @State private var tab: AIConnectTab = .dsh
     @State private var copied: String?
@@ -329,172 +413,247 @@ struct AIPageView: View {
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
-                header
-                Rectangle().fill(Theme.hairline).frame(height: 1)
-                promptBlock
-                skillBlock
-                permissionsBlock
-                activityBlock
+                hero
+                HStack(alignment: .top, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 18) {
+                        connectCard
+                        activityBlock
+                    }
+                    VStack(alignment: .leading, spacing: 18) {
+                        skillBlock
+                        permissionsBlock
+                    }
+                    .frame(width: 320)
+                }
+                .padding(.horizontal, 28)
+                .padding(.bottom, 36)
             }
-            .frame(maxWidth: 880, alignment: .leading)
-            .padding(.horizontal, 28)
-            .padding(.top, 12)
-            .padding(.bottom, 40)
+            .frame(maxWidth: 1120, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .onAppear { activity = AIActivityLog.recent(store: store) }
-        .id(colorScheme)
     }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(L("接入 AI", "Connect AI"))
-                .font(Theme.serif(30))
-                .foregroundStyle(Theme.ink)
-            Text(L("本地运行 · 无云 · 随时可撤回", "Local · no cloud · reversible anytime"))
-                .font(Theme.ui(9))
-                .foregroundStyle(Theme.muted)
-            HStack(spacing: 7) {
-                Circle().fill(Theme.accent).frame(width: 5, height: 5)
-                Text("MCP ready · \(MCP.toolCount) tools · LOCAL · 0 cloud")
-                    .font(Theme.mono(8))
-                    .foregroundStyle(Theme.muted)
+    private var hero: some View {
+        HStack(alignment: .bottom, spacing: 24) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    microLabel("LOCAL AI BRIDGE")
+                    Circle()
+                        .fill(Theme.accent)
+                        .frame(width: 3, height: 3)
+                        .shadow(color: Theme.accent, radius: 4)
+                    microLabel("MCP READY")
+                }
+                Text(L("接入 AI", "Connect AI"))
+                    .font(Theme.serif(46, weight: .semibold))
+                    .tracking(-1.5)
+                    .foregroundStyle(Theme.ink)
             }
-            .padding(.top, 8)
+            Spacer(minLength: 12)
+            HStack(spacing: 8) {
+                statTile("\(MCP.toolCount)", L("TOOLS", "TOOLS"))
+                statTile(L("本地", "LOCAL"), L("TRANSPORT", "TRANSPORT"))
+                statTile("0", L("CLOUD", "CLOUD"))
+            }
+            .padding(.bottom, 4)
         }
-        .padding(.bottom, 18)
+        .padding(.horizontal, 28)
+        .padding(.top, 16)
+        .padding(.bottom, 14)
+    }
+
+    private func microLabel(_ text: String) -> some View {
+        Text(text)
+            .font(Theme.mono(7))
+            .tracking(1.0)
+            .foregroundStyle(Theme.muted)
+    }
+
+    private func statTile(_ value: String, _ label: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value)
+                .font(.system(size: Theme.scaled(11), weight: .medium, design: .monospaced))
+                .foregroundStyle(Theme.ink)
+                .lineLimit(1)
+            Text(label)
+                .font(Theme.mono(6.5))
+                .tracking(0.8)
+                .foregroundStyle(Theme.muted)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 12)
+        .frame(minWidth: 78, alignment: .leading)
+        .frame(height: 46)
+        .background(RoundedRectangle(cornerRadius: 11).fill(Theme.ink.opacity(0.04)))
+        .overlay(RoundedRectangle(cornerRadius: 11).stroke(Theme.hairline, lineWidth: 1))
+    }
+
+    private func pillButton(
+        _ title: String,
+        icon: String? = nil,
+        primary: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if let icon {
+                    Image(systemName: icon)
+                        .font(.system(size: 8, weight: .semibold))
+                }
+                Text(title)
+                    .font(Theme.ui(9.5, weight: primary ? .semibold : .medium))
+            }
+            .foregroundStyle(primary ? Color(red: 23 / 255, green: 16 / 255, blue: 10 / 255) : Theme.accent)
+            .padding(.horizontal, primary ? 12 : 10)
+            .padding(.vertical, 7)
+            .background {
+                if primary {
+                    LinearGradient(colors: [Theme.accent2, Theme.accent], startPoint: .top, endPoint: .bottom)
+                } else {
+                    Theme.accent.opacity(0.08)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 9))
+            .overlay(
+                RoundedRectangle(cornerRadius: 9)
+                    .stroke(primary ? Color.clear : Theme.accent.opacity(0.28), lineWidth: 1)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 9))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var connectCard: some View {
+        FeatureCard(padding: 18) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    microLabel("QUICK CONNECT")
+                    Spacer()
+                    if let copied {
+                        Text(L("已复制 \(copied)", "Copied \(copied)"))
+                            .font(Theme.mono(7))
+                            .foregroundStyle(Theme.accent)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(Theme.accent.opacity(0.10)))
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L("把这段话复制给 AI", "Copy this to your AI"))
+                        .font(Theme.ui(16, weight: .semibold))
+                        .foregroundStyle(Theme.ink)
+                    Text(L("AI 会通过命令行调用本机字体库，不需要改任何配置。", "The AI calls the local library via CLI. No configuration needed."))
+                        .font(Theme.ui(9.5))
+                        .foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                HStack(spacing: 8) {
+                    pillButton(L("复制提示词", "Copy prompt"), icon: "doc.on.doc", primary: true) {
+                        copy(starterPrompt, label: L("提示词", "prompt"))
+                    }
+                    pillButton(
+                        showMCP ? L("收起 MCP 接入", "Hide MCP setup") : L("MCP 接入", "MCP setup"),
+                        icon: showMCP ? "chevron.up" : "chevron.down"
+                    ) {
+                        showMCP.toggle()
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        microLabel("STARTER PROMPT")
+                        Spacer()
+                        Text("\(MCP.toolCount) TOOLS")
+                            .font(Theme.mono(6.5))
+                            .tracking(0.6)
+                            .foregroundStyle(Theme.muted)
+                    }
+                    Text(starterPrompt)
+                        .font(Theme.mono(7.5))
+                        .foregroundStyle(Theme.ink.opacity(0.78))
+                        .lineSpacing(3)
+                        .lineLimit(5)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                }
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 11).fill(Theme.paper2.opacity(0.6)))
+                .overlay(RoundedRectangle(cornerRadius: 11).stroke(Theme.hairline, lineWidth: 1))
+
+                if showMCP {
+                    Rectangle().fill(Theme.hairline).frame(height: 1).padding(.top, 2)
+                    tabBar
+                    stepsSection
+                }
+            }
+        }
     }
 
     private var tabBar: some View {
-        HStack(spacing: 18) {
+        HStack(spacing: 6) {
             ForEach(AIConnectTab.allCases) { item in
                 Button {
                     tab = item
                 } label: {
                     Text(item.label)
-                        .font(Theme.ui(10, weight: tab == item ? .medium : .regular))
-                        .foregroundStyle(tab == item ? Theme.ink : Theme.muted)
-                        .overlay(alignment: .bottom) {
-                            Rectangle()
-                                .fill(tab == item ? Theme.accent : Color.clear)
-                                .frame(height: 1)
-                                .offset(y: 4)
-                        }
+                        .font(Theme.ui(9, weight: tab == item ? .semibold : .regular))
+                        .foregroundStyle(tab == item ? Theme.accent : Theme.muted)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(tab == item ? Theme.accent.opacity(0.11) : Color.clear))
+                        .overlay(
+                            Capsule().stroke(
+                                tab == item ? Theme.accent.opacity(0.28) : Color.clear,
+                                lineWidth: 1
+                            )
+                        )
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
             }
             Spacer()
-        }
-        .padding(.vertical, 12)
-    }
-
-    private var promptBlock: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(L("把这段话复制给 AI", "Copy this to your AI"))
-                .font(Theme.ui(12, weight: .semibold))
-                .foregroundStyle(Theme.ink)
-
-            Text(L("AI 会通过命令行调用本机字体库，不需要改任何配置。", "The AI calls the local library via CLI. No configuration needed."))
-                .font(Theme.ui(10))
-                .foregroundStyle(Theme.muted)
-                .fixedSize(horizontal: false, vertical: true)
-
-            HStack(spacing: 14) {
-                Button {
-                    copy(starterPrompt, label: L("提示词", "prompt"))
-                } label: {
-                    Text(L("复制提示词", "Copy prompt"))
-                        .font(Theme.ui(11, weight: .medium))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 9)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.accent))
-                }
-                .buttonStyle(.plain)
-                if let copied {
-                    Text(L("已复制\(copied)", "Copied \(copied)"))
-                        .font(Theme.ui(9))
-                        .foregroundStyle(Theme.accent)
-                }
-            }
-            .padding(.top, 2)
-
-            Button {
-                showMCP.toggle()
-            } label: {
-                HStack(spacing: 6) {
-                    Text(showMCP ? "▾" : "▸")
-                        .font(Theme.mono(9))
-                    Text(L("进阶：用 MCP 接入（DSH / Claude / Cursor）", "Advanced: connect via MCP (DSH / Claude / Cursor)"))
-                        .font(Theme.ui(9.5))
-                }
-                .foregroundStyle(Theme.muted)
-            }
-            .buttonStyle(.plain)
-            .padding(.top, 8)
-
-            if showMCP {
-                tabBar
-                stepsSection
-                    .padding(.top, 4)
-            }
-        }
-        .padding(.vertical, 16)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.hairline).frame(height: 1)
         }
     }
 
     private var stepsSection: some View {
         VStack(alignment: .leading, spacing: 0) {
             stepRow(number: "01", title: L("复制配置", "Copy config"), desc: hint) {
-                HStack(spacing: 14) {
-                    Button {
+                HStack(spacing: 10) {
+                    pillButton(L("复制配置", "Copy config"), icon: "doc.on.doc", primary: true) {
                         copy(configText, label: L("配置", "config"))
+                    }
+                    Button {
+                        showConfig.toggle()
                     } label: {
-                        Text(L("复制配置", "Copy config"))
-                            .font(Theme.ui(10, weight: .medium))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 8)
-                            .background(RoundedRectangle(cornerRadius: 8).fill(Theme.accent))
+                        HStack(spacing: 5) {
+                            Image(systemName: showConfig ? "chevron.up" : "chevron.down")
+                                .font(.system(size: 7, weight: .semibold))
+                            Text(L("配置原文", "Raw config"))
+                                .font(Theme.ui(9))
+                        }
+                        .foregroundStyle(Theme.muted)
                     }
                     .buttonStyle(.plain)
-                    if let copied {
-                        Text(L("已复制\(copied)", "Copied \(copied)"))
-                            .font(Theme.ui(9))
-                            .foregroundStyle(Theme.accent)
-                    }
                 }
-                .padding(.top, 10)
-
-                Button {
-                    showConfig.toggle()
-                } label: {
-                    HStack(spacing: 6) {
-                        Text(showConfig ? "▾" : "▸")
-                            .font(Theme.mono(9))
-                        Text(L("查看配置原文", "Show raw config"))
-                            .font(Theme.ui(9))
-                    }
-                    .foregroundStyle(Theme.muted)
-                }
-                .buttonStyle(.plain)
-                .padding(.top, 10)
+                .padding(.top, 8)
 
                 if showConfig {
                     ScrollView(.vertical, showsIndicators: false) {
                         Text(configText)
-                            .font(Theme.mono(8.5))
-                            .foregroundStyle(Theme.ink)
+                            .font(Theme.mono(8.2))
+                            .foregroundStyle(Theme.ink.opacity(0.85))
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(12)
                     }
                     .frame(maxHeight: 180)
-                    .background(Theme.paper2)
-                    .overlay(Rectangle().stroke(Theme.hairline, lineWidth: 1))
-                    .padding(.top, 10)
+                    .background(RoundedRectangle(cornerRadius: 11).fill(Theme.paper2.opacity(0.65)))
+                    .overlay(RoundedRectangle(cornerRadius: 11).stroke(Theme.hairline, lineWidth: 1))
+                    .padding(.top, 8)
                 }
             }
 
@@ -518,12 +677,12 @@ struct AIPageView: View {
         desc: String,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        HStack(alignment: .top, spacing: 18) {
+        HStack(alignment: .top, spacing: 14) {
             Text(number)
-                .font(Theme.mono(9))
-                .foregroundStyle(Theme.muted)
+                .font(Theme.mono(8))
+                .foregroundStyle(Theme.accent.opacity(0.8))
+                .frame(width: 22, alignment: .leading)
                 .padding(.top, 2)
-                .frame(width: 24, alignment: .leading)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
                     .font(Theme.ui(11, weight: .semibold))
@@ -536,128 +695,150 @@ struct AIPageView: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.vertical, 14)
+        .padding(.vertical, 12)
         .overlay(alignment: .bottom) {
             Rectangle().fill(Theme.hairline).frame(height: 1)
         }
     }
 
     private var skillBlock: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            sectionLabel(L("Skill", "Skill"))
-            Text(L("复制后粘给 AI，它就知道怎么用本机字体。", "Copy and paste to an AI so it knows how to use this library."))
-                .font(Theme.ui(9.5))
-                .foregroundStyle(Theme.muted)
-            HStack(spacing: 14) {
-                Button {
-                    copy(fontdockSkillText(), label: L("Skill", "skill"))
-                } label: {
-                    Text(L("复制 Skill", "Copy skill"))
-                        .font(Theme.ui(10, weight: .medium))
-                        .foregroundStyle(Theme.accent)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 7)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8)
-                                .stroke(Theme.accent.opacity(0.7), lineWidth: 1)
-                        )
+        FeatureCard(padding: 16) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    microLabel("SKILL")
+                    Spacer()
+                    Text("DSH")
+                        .font(Theme.mono(6.5))
+                        .tracking(0.8)
+                        .foregroundStyle(Theme.muted)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(Theme.ink.opacity(0.05)))
+                        .overlay(Capsule().stroke(Theme.hairline, lineWidth: 1))
                 }
-                .buttonStyle(.plain)
-
-                Button(L("安装到 DSH 技能目录", "Install to DSH skills")) {
-                    installSkill()
+                Text(L("给 AI 的使用说明", "Usage skill for AI"))
+                    .font(Theme.ui(13, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                Text(L("复制后粘给 AI，它就知道怎么用本机字体。", "Copy and paste to an AI so it knows how to use this library."))
+                    .font(Theme.ui(9))
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    pillButton(L("复制 Skill", "Copy skill"), icon: "doc.on.doc", primary: true) {
+                        copy(fontdockSkillText(), label: L("Skill", "skill"))
+                    }
+                    pillButton(L("安装到 DSH", "Install to DSH"), icon: "square.and.arrow.down") {
+                        installSkill()
+                    }
                 }
-                .buttonStyle(.plain)
-                .font(Theme.ui(9.5))
-                .foregroundStyle(Theme.accent)
-
-                Spacer()
+                .padding(.top, 2)
             }
-            .padding(.top, 2)
-        }
-        .padding(.vertical, 16)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.hairline).frame(height: 1)
         }
     }
 
     private var permissionsBlock: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            sectionLabel(L("AI 能做什么", "What AI can do"))
-                .padding(.bottom, 2)
-            permissionRow(
-                title: L("读取字体库", "Read library"),
-                detail: "list · resolve · license · coverage",
-                isOn: Binding(
-                    get: { store.settings.allowAIRead },
-                    set: { store.setAllowAIRead($0) }
+        FeatureCard(padding: 16) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    microLabel("AI PERMISSIONS")
+                    Spacer()
+                    Text("\(enabledPermissions)/4")
+                        .font(Theme.mono(7.5))
+                        .foregroundStyle(Theme.muted)
+                }
+                .padding(.bottom, 4)
+
+                permissionRow(
+                    title: L("读取字体库", "Read library"),
+                    detail: "list · resolve · license · coverage",
+                    isOn: Binding(
+                        get: { store.settings.allowAIRead },
+                        set: { store.setAllowAIRead($0) }
+                    )
                 )
-            )
-            permissionRow(
-                title: L("渲染文字", "Render text"),
-                detail: "render · PNG / PDF",
-                isOn: Binding(
-                    get: { store.settings.allowAIRender },
-                    set: { store.setAllowAIRender($0) }
+                Rectangle().fill(Theme.hairline).frame(height: 1)
+                permissionRow(
+                    title: L("渲染文字", "Render text"),
+                    detail: "render · PNG / PDF",
+                    isOn: Binding(
+                        get: { store.settings.allowAIRender },
+                        set: { store.setAllowAIRender($0) }
+                    )
                 )
-            )
-            permissionRow(
-                title: L("导入与修改字体库", "Import and edit library"),
-                detail: L("导入 · 标签 · 体检", "import · tags · audit"),
-                isOn: Binding(
-                    get: { store.settings.allowAIImport },
-                    set: { store.setAllowAIImport($0) }
+                Rectangle().fill(Theme.hairline).frame(height: 1)
+                permissionRow(
+                    title: L("导入与修改字体库", "Import and edit library"),
+                    detail: L("导入 · 标签 · 体检", "import · tags · audit"),
+                    isOn: Binding(
+                        get: { store.settings.allowAIImport },
+                        set: { store.setAllowAIImport($0) }
+                    )
                 )
-            )
-            permissionRow(
-                title: L("激活字体", "Activate fonts"),
-                detail: "activate · deactivate",
-                isOn: Binding(
-                    get: { store.settings.allowAIActivate },
-                    set: { store.setAllowAIActivate($0) }
+                Rectangle().fill(Theme.hairline).frame(height: 1)
+                permissionRow(
+                    title: L("激活字体", "Activate fonts"),
+                    detail: "activate · deactivate",
+                    isOn: Binding(
+                        get: { store.settings.allowAIActivate },
+                        set: { store.setAllowAIActivate($0) }
+                    )
                 )
-            )
-            Text(L("关掉后 AI 调用会被拒绝；用字体的命令还要求字体已激活、FontDock 正在运行。", "Turning these off rejects AI calls. Commands that use a font also require it to be active and FontDock to be running."))
-                .font(Theme.ui(9))
-                .foregroundStyle(Theme.muted)
-                .padding(.top, 4)
-        }
-        .padding(.vertical, 16)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.hairline).frame(height: 1)
+
+                Text(L("关掉后 AI 调用会被拒绝；用字体的命令还要求字体已激活、FontDock 正在运行。", "Turning these off rejects AI calls. Commands that use a font also require it to be active and FontDock to be running."))
+                    .font(Theme.ui(8.5))
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 10)
+            }
         }
     }
 
-    private var activityBlock: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                sectionLabel(L("最近调用", "Recent calls"))
-                Spacer()
-                Button(L("刷新", "Refresh")) {
-                    activity = AIActivityLog.recent(store: store)
-                }
-                .buttonStyle(.plain)
-                .font(Theme.ui(9))
-                .foregroundStyle(Theme.muted)
-            }
+    private var enabledPermissions: Int {
+        [
+            store.settings.allowAIRead,
+            store.settings.allowAIRender,
+            store.settings.allowAIImport,
+            store.settings.allowAIActivate
+        ].filter { $0 }.count
+    }
 
-            if activity.isEmpty {
-                Text(L("接入后，AI 每次调用会记录在这里。", "Once connected, AI calls are logged here."))
-                    .font(Theme.ui(9.5))
-                    .foregroundStyle(Theme.muted)
-                    .padding(.vertical, 4)
-            } else {
-                VStack(spacing: 0) {
-                    ForEach(Array(activity.prefix(8).enumerated()), id: \.element.id) { index, item in
-                        if index > 0 {
-                            Rectangle().fill(Theme.hairline).frame(height: 1)
+    private var activityBlock: some View {
+        FeatureCard(padding: 16) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    microLabel("RECENT CALLS")
+                    Spacer()
+                    Button {
+                        activity = AIActivityLog.recent(store: store)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 7, weight: .semibold))
+                            Text(L("刷新", "Refresh"))
+                                .font(Theme.ui(8.5))
                         }
-                        activityRow(item)
+                        .foregroundStyle(Theme.muted)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if activity.isEmpty {
+                    Text(L("接入后，AI 每次调用会记录在这里。", "Once connected, AI calls are logged here."))
+                        .font(Theme.ui(9.5))
+                        .foregroundStyle(Theme.muted)
+                        .padding(.vertical, 8)
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(Array(activity.prefix(10).enumerated()), id: \.element.id) { index, item in
+                            if index > 0 {
+                                Rectangle().fill(Theme.hairline).frame(height: 1)
+                            }
+                            activityRow(item)
+                        }
                     }
                 }
             }
         }
-        .padding(.top, 16)
     }
 
     private func installSkill() {
@@ -686,46 +867,50 @@ struct AIPageView: View {
 
     private func permissionRow(title: String, detail: String, isOn: Binding<Bool>) -> some View {
         HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(Theme.ui(10, weight: .medium))
                     .foregroundStyle(Theme.ink)
                 Text(detail)
-                    .font(Theme.mono(8))
+                    .font(Theme.mono(7.5))
                     .foregroundStyle(Theme.muted)
             }
             Spacer()
             SpecimenSwitch(isOn: isOn)
         }
-        .padding(.vertical, 5)
+        .padding(.vertical, 8)
     }
 
     private func activityRow(_ item: AIActivity) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Circle()
-                .fill(item.ok ? Theme.accent : Color.red.opacity(0.7))
+                .fill(item.ok ? Theme.good : Color.red.opacity(0.7))
                 .frame(width: 4, height: 4)
+                .shadow(color: (item.ok ? Theme.good : Color.red).opacity(0.6), radius: 3)
                 .padding(.top, 6)
             Text(time(item.at))
-                .font(Theme.mono(8))
+                .font(Theme.mono(7.5))
                 .foregroundStyle(Theme.muted)
                 .frame(width: 40, alignment: .leading)
             Text(item.client)
-                .font(Theme.ui(9, weight: .medium))
-                .foregroundStyle(Theme.ink)
-                .frame(width: 60, alignment: .leading)
+                .font(Theme.mono(7))
+                .foregroundStyle(Theme.ink.opacity(0.85))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Capsule().fill(Theme.ink.opacity(0.055)))
+                .frame(width: 70, alignment: .leading)
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.tool.replacingOccurrences(of: "fontdock_", with: ""))
-                    .font(Theme.mono(8))
-                    .foregroundStyle(Theme.muted)
+                    .font(Theme.mono(7.5))
+                    .foregroundStyle(Theme.accent.opacity(0.85))
                 Text(item.summary)
-                    .font(Theme.ui(9))
-                    .foregroundStyle(Theme.ink)
+                    .font(Theme.ui(9.5))
+                    .foregroundStyle(Theme.ink.opacity(0.85))
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 7)
     }
 
     private var hint: String {
